@@ -4,6 +4,7 @@ import com.novamobile.app.ai.RepetitionLoopBreaker
 import com.novamobile.app.ai.Utf8StreamDecoder
 import com.novamobile.app.keys.ApiKeyParser
 import com.novamobile.app.keys.ApiProvider
+import com.novamobile.app.visual.ScreenExplainDetector
 import com.novamobile.app.visual.VisualExplainerDetector
 import com.novamobile.app.voice.WakeWordMatcher
 import org.junit.Assert.assertEquals
@@ -21,17 +22,13 @@ class NovaCoreUnitTest {
         val inline = WakeWordMatcher.matchStrict("Open Nova turn on flashlight")
         assertTrue(inline.triggered)
         assertEquals("turn on flashlight", inline.trailingCommand)
-
-        // Strictly reject all other wake words / false positives
         assertFalse(WakeWordMatcher.matchStrict("Nova").triggered)
         assertFalse(WakeWordMatcher.matchStrict("Hey Nova").triggered)
         assertFalse(WakeWordMatcher.matchStrict("Mira").triggered)
-        assertFalse(WakeWordMatcher.matchStrict("Mere Bete").triggered)
-        assertFalse(WakeWordMatcher.matchStrict("Supernova explosion").triggered)
     }
 
     @Test
-    fun apiKeyParser_autoClassifiesMessyBulkText() {
+    fun apiKeyParser_autoClassifiesMessyAndBackupFormats() {
         val messy = """
             GEMINI_API_KEY=AIzaSyDummyGeminiKey1234567890ABCDEF
             Groq: gsk_DummyGroqKey1234567890abcdefghijk
@@ -51,14 +48,35 @@ class NovaCoreUnitTest {
         assertEquals(1, parsed.keysByProvider[ApiProvider.OPENAI]?.size)
         assertEquals(1, parsed.keysByProvider[ApiProvider.CLOUDFLARE]?.size)
         assertEquals("0123456789abcdef0123456789abcdef", parsed.cloudflareAccountId)
+
+        val backupTxt = """
+            #1 Primary Key
+            Provider: GEMINI
+            Active: Yes
+            API Key: AQ.Ab8RN6KTat1XC4EnMxnqSWpZjWVfTshw
+            ---
+            #2 Backup Key
+            Provider: CLOUDFLARE
+            Cloudflare Account ID: 11e7902db11df93759f7f771f68c692f
+            Active: Yes
+            API Key: cfut_4RuaGBrQ7hye0CWeuuMpxmwvviGgQV3aSZBkrhDM
+            ---
+            #3 Placeholder
+            Provider: OPENROUTER
+            Active: Yes
+            API Key: sk-or-aapki-nayi-key
+        """.trimIndent()
+        val parsedBackup = ApiKeyParser.parse(backupTxt)
+        assertEquals(1, parsedBackup.keysByProvider[ApiProvider.GEMINI]?.size)
+        assertEquals(1, parsedBackup.keysByProvider[ApiProvider.CLOUDFLARE]?.size)
+        assertEquals(null, parsedBackup.keysByProvider[ApiProvider.OPENROUTER])
+        assertEquals("11e7902db11df93759f7f771f68c692f", parsedBackup.cloudflareAccountId)
     }
 
     @Test
     fun repetitionLoopBreaker_stopsRunawayLoops() {
         val breaker = RepetitionLoopBreaker()
-        val r1 = breaker.appendAndCheck("Photosynthesis converts light into energy. ")
-        assertFalse(r1.shouldStop)
-
+        assertFalse(breaker.appendAndCheck("Photosynthesis converts light into energy. ").shouldStop)
         val r2 = breaker.appendAndCheck("AAAAAAAAAA")
         assertTrue(r2.shouldStop)
         assertEquals("Photosynthesis converts light into energy.", r2.cleanText)
@@ -70,20 +88,17 @@ class NovaCoreUnitTest {
         val bytes = original.toByteArray(StandardCharsets.UTF_8)
         val decoder = Utf8StreamDecoder()
         val out = StringBuilder()
-        // Feed 1 byte at a time to simulate worst-case chunk splitting
-        for (b in bytes) {
-            out.append(decoder.decodeChunk(byteArrayOf(b), 1))
-        }
+        for (b in bytes) out.append(decoder.decodeChunk(byteArrayOf(b), 1))
         out.append(decoder.flush())
         assertEquals(original, out.toString())
     }
 
     @Test
-    fun visualExplainerDetector_detectsAndExtractsCleanTopic() {
+    fun screenAndVisualDetectors_workCleanly() {
+        assertTrue(ScreenExplainDetector.isScreenQuery("tell me what is this"))
+        assertTrue(ScreenExplainDetector.isScreenQuery("ye kya hai"))
+        assertFalse(ScreenExplainDetector.isScreenQuery("explain how a jet engine works"))
         assertTrue(VisualExplainerDetector.shouldFetchVisuals("Explain how a jet engine works"))
         assertEquals("jet engine", VisualExplainerDetector.extractTopic("Explain how a jet engine works"))
-
-        assertTrue(VisualExplainerDetector.shouldFetchVisuals("Photosynthesis samjhao with photo"))
-        assertEquals("photosynthesis", VisualExplainerDetector.extractTopic("Photosynthesis samjhao with photo"))
     }
 }

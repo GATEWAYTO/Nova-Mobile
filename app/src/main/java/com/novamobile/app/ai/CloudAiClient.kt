@@ -19,7 +19,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val providerPriority = listOf(
@@ -39,35 +39,93 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         maxTokens: Int
     ): Result<AiResponse> = withContext(Dispatchers.IO) {
         val errors = mutableListOf<String>()
-
         for (provider in providerPriority) {
             val keys = keyStore.getKeysInRotationOrder(provider)
             if (keys.isEmpty()) continue
             if (provider == ApiProvider.CLOUDFLARE && keyStore.cloudflareAccountId.isNullOrBlank()) continue
-
             for (key in keys) {
                 val res = callSingleProvider(provider, key, systemPrompt, history, userMessage, maxTokens)
                 if (res.isSuccess) {
-                    val raw = res.getOrThrow()
-                    val clean = TextSanitizer.sanitizeFinalText(raw)
+                    val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
                     if (!TextSanitizer.isCorrupted(clean)) {
                         return@withContext Result.success(
-                            AiResponse(
-                                text = clean,
-                                providerLabel = "Cloud (${provider.displayName})",
-                                isCorrupted = false
-                            )
+                            AiResponse(text = clean, providerLabel = "Cloud (${provider.displayName})")
                         )
                     }
                 } else {
-                    val msg = res.exceptionOrNull()?.message ?: "error"
-                    errors.add("${provider.displayName}: $msg")
+                    errors.add("${provider.displayName}: ${res.exceptionOrNull()?.message ?: "error"}")
                     keyStore.markKeyFailedAndRotate(provider)
                 }
             }
         }
-
         Result.failure(IllegalStateException("All cloud keys exhausted: ${errors.take(3).joinToString(" | ")}"))
+    }
+
+    suspend fun analyzeScreenImage(
+        base64Jpeg: String,
+        userQuestion: String,
+        maxTokens: Int = 320
+    ): Result<AiResponse> = withContext(Dispatchers.IO) {
+        val prompt = "Look at this phone screenshot and answer the user's question clearly in 2-4 short sentences, matching the user's language (English, Hindi, or Hinglish). Identify any object, product, text, diagram, question, or error visible on screen. User question: $userQuestion"
+        val errors = mutableListOf<String>()
+
+        for (key in keyStore.getKeysInRotationOrder(ApiProvider.GEMINI)) {
+            val res = callGeminiVision(key, prompt, base64Jpeg, maxTokens)
+            if (res.isSuccess) {
+                val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
+                if (!TextSanitizer.isCorrupted(clean)) {
+                    return@withContext Result.success(AiResponse(text = clean, providerLabel = "Vision (Gemini)"))
+                }
+            } else {
+                errors.add("Gemini: ${res.exceptionOrNull()?.message}")
+                keyStore.markKeyFailedAndRotate(ApiProvider.GEMINI)
+            }
+        }
+
+        for (key in keyStore.getKeysInRotationOrder(ApiProvider.GROQ)) {
+            val res = callOpenAiVision(
+                url = "https://api.groq.com/openai/v1/chat/completions",
+                apiKey = key,
+                model = "qwen/qwen3.8-27b",
+                prompt = prompt,
+                base64Jpeg = base64Jpeg,
+                maxTokens = maxTokens
+            )
+            if (res.isSuccess) {
+                val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
+                if (!TextSanitizer.isCorrupted(clean)) {
+                    return@withContext Result.success(AiResponse(text = clean, providerLabel = "Vision (Groq)"))
+                }
+            } else {
+                errors.add("Groq: ${res.exceptionOrNull()?.message}")
+                keyStore.markKeyFailedAndRotate(ApiProvider.GROQ)
+            }
+        }
+
+        for (key in keyStore.getKeysInRotationOrder(ApiProvider.OPENROUTER)) {
+            val res = callOpenAiVision(
+                url = "https://openrouter.ai/api/v1/chat/completions",
+                apiKey = key,
+                model = "nvidia/nemotron-3.5-super-vl:free",
+                prompt = prompt,
+                base64Jpeg = base64Jpeg,
+                maxTokens = maxTokens
+            )
+            if (res.isSuccess) {
+                val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
+                if (!TextSanitizer.isCorrupted(clean)) {
+                    return@withContext Result.success(AiResponse(text = clean, providerLabel = "Vision (OpenRouter)"))
+                }
+            } else {
+                errors.add("OpenRouter: ${res.exceptionOrNull()?.message}")
+                keyStore.markKeyFailedAndRotate(ApiProvider.OPENROUTER)
+            }
+        }
+
+        val detail = if (errors.isEmpty()) {
+            "Import a Gemini, Groq, or OpenRouter API key in Settings to enable screen analysis."
+        } else errors.take(3).joinToString(" | ")
+        Result.failure(IllegalStateException(detail))
     }
 
     suspend fun testAllImportedKeys(): String = withContext(Dispatchers.IO) {
@@ -78,14 +136,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
             for ((idx, key) in keys.withIndex()) {
                 total++
                 val masked = if (key.length > 10) "${key.take(6)}...${key.takeLast(4)}" else "***"
-                val res = callSingleProvider(
-                    provider = provider,
-                    apiKey = key,
-                    systemPrompt = "Reply with OK.",
-                    history = emptyList(),
-                    userMessage = "Ping",
-                    maxTokens = 16
-                )
+                val res = callSingleProvider(provider, key, "Reply with OK.", emptyList(), "Ping", 16)
                 val status = if (res.isSuccess) "OK" else "FAIL (${res.exceptionOrNull()?.message?.take(42)})"
                 report.append("${provider.displayName} #${idx + 1} ($masked): $status\n")
             }
@@ -94,225 +145,136 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
     }
 
     private fun callSingleProvider(
-        provider: ApiProvider,
-        apiKey: String,
-        systemPrompt: String,
-        history: List<ChatMessage>,
-        userMessage: String,
-        maxTokens: Int
-    ): Result<String> {
-        return try {
-            when (provider) {
-                ApiProvider.GEMINI -> callGemini(apiKey, systemPrompt, history, userMessage, maxTokens)
-                ApiProvider.GROQ -> callOpenAiCompatible(
-                    url = "https://api.groq.com/openai/v1/chat/completions",
-                    apiKey = apiKey,
-                    model = "llama-3.1-8b-instant",
-                    systemPrompt = systemPrompt,
-                    history = history,
-                    userMessage = userMessage,
-                    maxTokens = maxTokens
-                )
-                ApiProvider.OPENROUTER -> callOpenAiCompatible(
-                    url = "https://openrouter.ai/api/v1/chat/completions",
-                    apiKey = apiKey,
-                    model = "meta-llama/llama-3.1-8b-instruct:free",
-                    systemPrompt = systemPrompt,
-                    history = history,
-                    userMessage = userMessage,
-                    maxTokens = maxTokens
-                )
-                ApiProvider.OPENAI -> callOpenAiCompatible(
-                    url = "https://api.openai.com/v1/chat/completions",
-                    apiKey = apiKey,
-                    model = "gpt-4o-mini",
-                    systemPrompt = systemPrompt,
-                    history = history,
-                    userMessage = userMessage,
-                    maxTokens = maxTokens
-                )
-                ApiProvider.XAI -> callOpenAiCompatible(
-                    url = "https://api.x.ai/v1/chat/completions",
-                    apiKey = apiKey,
-                    model = "grok-2-latest",
-                    systemPrompt = systemPrompt,
-                    history = history,
-                    userMessage = userMessage,
-                    maxTokens = maxTokens
-                )
-                ApiProvider.ANTHROPIC -> callAnthropic(apiKey, systemPrompt, history, userMessage, maxTokens)
-                ApiProvider.CLOUDFLARE -> callCloudflare(apiKey, systemPrompt, history, userMessage, maxTokens)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+        provider: ApiProvider, apiKey: String, systemPrompt: String,
+        history: List<ChatMessage>, userMessage: String, maxTokens: Int
+    ): Result<String> = try {
+        when (provider) {
+            ApiProvider.GEMINI -> callGemini(apiKey, systemPrompt, history, userMessage, maxTokens)
+            ApiProvider.GROQ -> callOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", apiKey, "llama-3.1-8b-instant", systemPrompt, history, userMessage, maxTokens)
+            ApiProvider.OPENROUTER -> callOpenAiCompatible("https://openrouter.ai/api/v1/chat/completions", apiKey, "meta-llama/llama-3.1-8b-instruct:free", systemPrompt, history, userMessage, maxTokens)
+            ApiProvider.OPENAI -> callOpenAiCompatible("https://api.openai.com/v1/chat/completions", apiKey, "gpt-4o-mini", systemPrompt, history, userMessage, maxTokens)
+            ApiProvider.XAI -> callOpenAiCompatible("https://api.x.ai/v1/chat/completions", apiKey, "grok-2-latest", systemPrompt, history, userMessage, maxTokens)
+            ApiProvider.ANTHROPIC -> callAnthropic(apiKey, systemPrompt, history, userMessage, maxTokens)
+            ApiProvider.CLOUDFLARE -> callCloudflare(apiKey, systemPrompt, history, userMessage, maxTokens)
         }
-    }
+    } catch (e: Exception) { Result.failure(e) }
 
-    private fun callGemini(
-        apiKey: String,
-        systemPrompt: String,
-        history: List<ChatMessage>,
-        userMessage: String,
-        maxTokens: Int
-    ): Result<String> {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey"
+    private fun callGemini(apiKey: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
         val contents = JSONArray()
         history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
-            val role = if (msg.role == "assistant") "model" else "user"
-            contents.put(
-                JSONObject()
-                    .put("role", role)
-                    .put("parts", JSONArray().put(JSONObject().put("text", msg.content.take(500))))
-            )
+            contents.put(JSONObject().put("role", if (msg.role == "assistant") "model" else "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", msg.content.take(500)))))
         }
-        contents.put(
-            JSONObject()
-                .put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
-        )
-
-        val payload = JSONObject().apply {
-            put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-            put("contents", contents)
-            put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens).put("temperature", 0.65))
-        }
-
-        val req = Request.Builder()
-            .url(url)
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
+        contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userMessage))))
+        val payload = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+            .put("contents", contents)
+            .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+        val req = Request.Builder().url(url).post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
             if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
-            val obj = JSONObject(bodyStr)
-            val text = obj.optJSONArray("candidates")
-                ?.optJSONObject(0)
-                ?.optJSONObject("content")
-                ?.optJSONArray("parts")
-                ?.optJSONObject(0)
-                ?.optString("text")
-                .orEmpty()
+            val text = JSONObject(bodyStr).optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
             return if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
         }
     }
 
-    private fun callOpenAiCompatible(
-        url: String,
-        apiKey: String,
-        model: String,
-        systemPrompt: String,
-        history: List<ChatMessage>,
-        userMessage: String,
-        maxTokens: Int
-    ): Result<String> {
-        val messages = JSONArray()
-        messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
-            messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
+    private fun callGeminiVision(apiKey: String, prompt: String, base64Jpeg: String, maxTokens: Int): Result<String> = try {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
+        val parts = JSONArray()
+            .put(JSONObject().put("text", prompt))
+            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Jpeg)))
+        val payload = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+        val req = Request.Builder().url(url).post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        client.newCall(req).execute().use { resp ->
+            val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
+            if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
+            val text = JSONObject(bodyStr).optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+            if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
         }
-        messages.put(JSONObject().put("role", "user").put("content", userMessage))
+    } catch (e: Exception) { Result.failure(e) }
 
-        val payload = JSONObject().apply {
-            put("model", model)
-            put("messages", messages)
-            put("max_tokens", maxTokens)
-            put("temperature", 0.65)
-        }
-
-        val req = Request.Builder()
-            .url(url)
+    private fun callOpenAiVision(url: String, apiKey: String, model: String, prompt: String, base64Jpeg: String, maxTokens: Int): Result<String> = try {
+        val contentArr = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", prompt))
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Jpeg")))
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
+            .put("max_tokens", maxTokens)
+        val req = Request.Builder().url(url)
             .header("Authorization", "Bearer $apiKey")
             .header("HTTP-Referer", "https://novamobile.local")
             .header("X-Title", "Nova Mobile")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
             if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
-            val obj = JSONObject(bodyStr)
-            val text = obj.optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content")
-                .orEmpty()
+            val text = JSONObject(bodyStr).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content").orEmpty()
+            if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
+        }
+    } catch (e: Exception) { Result.failure(e) }
+
+    private fun callOpenAiCompatible(url: String, apiKey: String, model: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
+        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+            messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userMessage))
+        val payload = JSONObject().put("model", model).put("messages", messages).put("max_tokens", maxTokens).put("temperature", 0.65)
+        val req = Request.Builder().url(url)
+            .header("Authorization", "Bearer $apiKey")
+            .header("HTTP-Referer", "https://novamobile.local")
+            .header("X-Title", "Nova Mobile")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        client.newCall(req).execute().use { resp ->
+            val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
+            if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
+            val text = JSONObject(bodyStr).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content").orEmpty()
             return if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
         }
     }
 
-    private fun callAnthropic(
-        apiKey: String,
-        systemPrompt: String,
-        history: List<ChatMessage>,
-        userMessage: String,
-        maxTokens: Int
-    ): Result<String> {
+    private fun callAnthropic(apiKey: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
         val messages = JSONArray()
         history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
             messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
         }
         messages.put(JSONObject().put("role", "user").put("content", userMessage))
-
-        val payload = JSONObject().apply {
-            put("model", "claude-3-5-haiku-latest")
-            put("max_tokens", maxTokens)
-            put("system", systemPrompt)
-            put("messages", messages)
-        }
-
-        val req = Request.Builder()
-            .url("https://api.anthropic.com/v1/messages")
-            .header("x-api-key", apiKey)
-            .header("anthropic-version", "2023-06-01")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
+        val payload = JSONObject().put("model", "claude-3-5-haiku-latest").put("max_tokens", maxTokens).put("system", systemPrompt).put("messages", messages)
+        val req = Request.Builder().url("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", apiKey).header("anthropic-version", "2023-06-01")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
             if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
-            val obj = JSONObject(bodyStr)
-            val text = obj.optJSONArray("content")
-                ?.optJSONObject(0)
-                ?.optString("text")
-                .orEmpty()
+            val text = JSONObject(bodyStr).optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
             return if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
         }
     }
 
-    private fun callCloudflare(
-        apiToken: String,
-        systemPrompt: String,
-        history: List<ChatMessage>,
-        userMessage: String,
-        maxTokens: Int
-    ): Result<String> {
-        val accountId = keyStore.cloudflareAccountId
-            ?: return Result.failure(IllegalStateException("Missing Cloudflare Account ID"))
+    private fun callCloudflare(apiToken: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
+        val accountId = keyStore.cloudflareAccountId ?: return Result.failure(IllegalStateException("Missing Cloudflare Account ID"))
         val url = "https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/meta/llama-3.1-8b-instruct"
-        val messages = JSONArray()
-        messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
         history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
             messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
         }
         messages.put(JSONObject().put("role", "user").put("content", userMessage))
-
-        val payload = JSONObject().apply {
-            put("messages", messages)
-            put("max_tokens", maxTokens)
-        }
-
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $apiToken")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
+        val payload = JSONObject().put("messages", messages).put("max_tokens", maxTokens)
+        val req = Request.Builder().url(url).header("Authorization", "Bearer $apiToken")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
             if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
-            val obj = JSONObject(bodyStr)
-            val text = obj.optJSONObject("result")?.optString("response").orEmpty()
+            val text = JSONObject(bodyStr).optJSONObject("result")?.optString("response").orEmpty()
             return if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
         }
     }

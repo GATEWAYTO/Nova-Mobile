@@ -15,7 +15,9 @@ object ApiKeyParser {
     private val OPENAI_REGEX = Regex("""\bsk-(?:proj-|svcacct-)?[0-9A-Za-z_\-]{20,160}\b""")
     private val CF_TOKEN_REGEX = Regex("""\bcfut_[0-9A-Za-z_\-]{20,120}\b""")
     private val HEX32_REGEX = Regex("""\b[0-9a-fA-F]{32}\b""")
-    private val PLACEHOLDER_WORDS = listOf("aapki-nayi-key", "your-key", "your_api_key", "replace-me", "placeholder", "xxxx")
+    private val PLACEHOLDER_WORDS = listOf(
+        "aapki-nayi-key", "your-key", "your_api_key", "replace-me", "placeholder", "xxxx"
+    )
 
     fun parse(rawText: String): ParsedKeysResult {
         val found = LinkedHashMap<ApiProvider, LinkedHashSet<String>>()
@@ -29,9 +31,12 @@ object ApiKeyParser {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
             if (line.startsWith("---") || line.startsWith("===") || line.startsWith("#")) {
-                currentProvider = null; currentActive = true; continue
+                currentProvider = null
+                currentActive = true
+                continue
             }
             val lower = line.lowercase()
+
             if (lower.startsWith("provider:")) {
                 val p = line.substringAfter(":").trim().uppercase()
                 currentProvider = when {
@@ -46,24 +51,48 @@ object ApiKeyParser {
                 }
                 continue
             }
+
             if (lower.startsWith("active:")) {
                 val s = line.substringAfter(":").trim().lowercase()
                 currentActive = s == "yes" || s == "true" || s == "1"
                 continue
             }
-            if (lower.startsWith("cloudflare account id:") || lower.contains("cf_account")) {
-                HEX32_REGEX.find(line)?.let { cfAccountId = it.value }; continue
+
+            if (lower.startsWith("cloudflare account id:") || lower.contains("cf_account") ||
+                (lower.contains("cloudflare") && lower.contains("account"))
+            ) {
+                HEX32_REGEX.find(line)?.let { cfAccountId = it.value }
+                continue
             }
-            if (lower.startsWith("model:") || lower.startsWith("exported:") || lower.startsWith("nova assistant")) continue
+
+            if (lower.startsWith("model:") || lower.startsWith("exported:") || lower.startsWith("nova assistant")) {
+                continue
+            }
+
             if (lower.startsWith("api key:") || lower.startsWith("api_key:")) {
                 if (!currentActive) continue
                 val keyVal = line.substringAfter(":").trim().trim('"', '\'', ',', ';')
-                if (isPlaceholder(keyVal)) { skipped++; continue }
+                if (isPlaceholder(keyVal)) {
+                    skipped++
+                    continue
+                }
                 val inferred = currentProvider ?: inferProviderFromPrefix(keyVal)
-                if (inferred != null && keyVal.length >= 16) found[inferred]?.add(keyVal)
+                if (inferred != null && keyVal.length >= 16) {
+                    found[inferred]?.add(keyVal)
+                }
                 continue
             }
-            if (lower.contains("account")) HEX32_REGEX.find(line)?.let { cfAccountId = it.value }
+
+            // Support .env style CLOUDFLARE_API_TOKEN=... / CF_API_TOKEN=...
+            if ((lower.contains("cloudflare") || lower.contains("cf_api")) &&
+                (lower.contains("token") || lower.contains("key"))
+            ) {
+                val assigned = extractAssignedValue(line)
+                if (assigned != null && assigned.length >= 20 && !assigned.matches(HEX32_REGEX)) {
+                    if (isPlaceholder(assigned)) skipped++ else found[ApiProvider.CLOUDFLARE]?.add(assigned)
+                }
+            }
+
             GEMINI_REGEX.findAll(line).forEach { if (!isPlaceholder(it.value)) found[ApiProvider.GEMINI]?.add(it.value) }
             GROQ_REGEX.findAll(line).forEach { if (!isPlaceholder(it.value)) found[ApiProvider.GROQ]?.add(it.value) }
             CF_TOKEN_REGEX.findAll(line).forEach { if (!isPlaceholder(it.value)) found[ApiProvider.CLOUDFLARE]?.add(it.value) }
@@ -76,7 +105,24 @@ object ApiKeyParser {
                 }
             }
         }
-        return ParsedKeysResult(found.mapValues { it.value.toList() }.filterValues { it.isNotEmpty() }, cfAccountId, skipped)
+        return ParsedKeysResult(
+            found.mapValues { it.value.toList() }.filterValues { it.isNotEmpty() },
+            cfAccountId,
+            skipped
+        )
+    }
+
+    private fun extractAssignedValue(line: String): String? {
+        val sep = when {
+            line.contains("=") -> line.indexOf('=')
+            line.contains(":") -> line.indexOf(':')
+            else -> -1
+        }
+        if (sep < 0 || sep >= line.length - 1) return null
+        return line.substring(sep + 1)
+            .trim()
+            .trim('"', '\'', ',', ';')
+            .takeIf { it.isNotBlank() && !it.contains(" ") }
     }
 
     private fun inferProviderFromPrefix(k: String): ApiProvider? = when {
@@ -90,5 +136,8 @@ object ApiKeyParser {
         else -> null
     }
 
-    private fun isPlaceholder(k: String) = PLACEHOLDER_WORDS.any { k.lowercase().contains(it) } || k.length < 16
+    private fun isPlaceholder(k: String): Boolean {
+        val low = k.lowercase()
+        return PLACEHOLDER_WORDS.any { low.contains(it) } || k.length < 16
+    }
 }
