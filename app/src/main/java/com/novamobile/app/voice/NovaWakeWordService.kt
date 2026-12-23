@@ -55,18 +55,13 @@ class NovaWakeWordService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_STOP) {
-            prefs.wakeWordServiceEnabled = false
-            stopSelf()
-            return START_NOT_STICKY
+            prefs.wakeWordServiceEnabled = false; stopSelf(); return START_NOT_STICKY
         }
         val notification = buildNotification("Listening strictly for \"OpenNova\"")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIF_ID, notification)
-        }
-        isRunning = true
-        prefs.wakeWordServiceEnabled = true
+        } else startForeground(NOTIF_ID, notification)
+        isRunning = true; prefs.wakeWordServiceEnabled = true
         startWakeListening()
         return START_STICKY
     }
@@ -74,35 +69,25 @@ class NovaWakeWordService : LifecycleService() {
     private fun startWakeListening() {
         val modelDir = voskDownloader.findInstalledModelDir()
         if (modelDir == null) {
-            updateNotification("Install offline Vosk model in Setup Wizard to enable OpenNova wake word")
-            return
+            updateNotification("Install offline Vosk model in Setup Wizard to enable OpenNova wake word"); return
         }
         val app = application as NovaApplication
-        voskEngine.start(
-            scope = lifecycleScope,
-            modelDir = modelDir,
-            requireWakeWord = true,
-            listener = object : VoskWakeWordEngine.Listener {
-                override fun onWakeWordDetected(inlineCommand: String) {
-                    app.ttsManager.playWakeChime()
-                    if (isMainUiForeground) {
-                        sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, inlineCommand))
-                    } else {
-                        overlay.show("OpenNova • Listening...", inlineCommand, orbState = NovaOrbView.OrbState.LISTENING)
-                    }
-                }
-                override fun onPartialCommand(partialText: String) {
-                    if (!isMainUiForeground) overlay.show("OpenNova • Listening...", partialText, orbState = NovaOrbView.OrbState.LISTENING)
-                }
-                override fun onFinalCommand(commandText: String) {
-                    if (isMainUiForeground) {
-                        sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, commandText))
-                    } else handleBackgroundCommand(commandText)
-                }
-                override fun onAudioAmplitude(level01: Float) {}
-                override fun onEngineError(message: String) { updateNotification("OpenNova listener paused: $message") }
+        voskEngine.start(lifecycleScope, modelDir, true, object : VoskWakeWordEngine.Listener {
+            override fun onWakeWordDetected(inlineCommand: String) {
+                app.ttsManager.playWakeChime()
+                if (isMainUiForeground) sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, inlineCommand))
+                else overlay.show("OpenNova • Listening...", inlineCommand, orbState = NovaOrbView.OrbState.LISTENING)
             }
-        )
+            override fun onPartialCommand(partialText: String) {
+                if (!isMainUiForeground) overlay.show("OpenNova • Listening...", partialText, orbState = NovaOrbView.OrbState.LISTENING)
+            }
+            override fun onFinalCommand(commandText: String) {
+                if (isMainUiForeground) sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, commandText))
+                else handleBackgroundCommand(commandText)
+            }
+            override fun onAudioAmplitude(level01: Float) {}
+            override fun onEngineError(message: String) { updateNotification("OpenNova listener paused: $message") }
+        })
     }
 
     private fun handleBackgroundCommand(commandText: String) {
@@ -114,8 +99,7 @@ class NovaWakeWordService : LifecycleService() {
             val history = app.dbHelper.getRecentMessages(6)
             app.dbHelper.insertMessage(ChatMessage(role = "user", content = commandText))
             val response = app.orchestrator.handleUserQuery(
-                userQuery = commandText,
-                history = history,
+                userQuery = commandText, history = history,
                 onBeforeScreenshot = { overlay.hide() },
                 onStatusUpdate = { status -> overlay.show("OpenNova • $status", commandText, orbState = NovaOrbView.OrbState.THINKING) },
                 onPartialUpdate = { partial -> overlay.show("OpenNova • Answering...", commandText, partial, NovaOrbView.OrbState.SPEAKING) }
@@ -130,16 +114,10 @@ class NovaWakeWordService : LifecycleService() {
         }
     }
 
-    override fun onDestroy() {
-        isRunning = false
-        voskEngine.stop()
-        overlay.hide()
-        super.onDestroy()
-    }
+    override fun onDestroy() { isRunning = false; voskEngine.stop(); overlay.hide(); super.onDestroy() }
 
     private fun createNotificationChannel() {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false); enableLights(false); enableVibration(false)
             }
@@ -152,11 +130,8 @@ class NovaWakeWordService : LifecycleService() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nova_notif)
             .setContentTitle(getString(R.string.notif_listening_title))
-            .setContentText(text)
-            .setOngoing(true).setSilent(true)
-            .setContentIntent(openIntent)
-            .addAction(0, "Stop", stopIntent)
-            .build()
+            .setContentText(text).setOngoing(true).setSilent(true)
+            .setContentIntent(openIntent).addAction(0, "Stop", stopIntent).build()
     }
 
     private fun updateNotification(text: String) {

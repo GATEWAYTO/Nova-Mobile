@@ -105,8 +105,8 @@ class AiOrchestrator(
     }
 
     private fun buildOfflineHint(reason: String?): String =
-        "Nova could not reach a local 0.5B server or cloud AI key.\n" +
-            "• Offline: Start llama-server (port 8080) or Ollama (port 11434) in Termux, or bundle libnova_llama.so.\n" +
+        "Nova could not reach the local 0.5B model or a cloud AI key.\n" +
+            "• Offline: Download Qwen2.5-0.5B in Setup Wizard.\n" +
             "• Cloud: Open Settings → Import API Keys from Text.\n" +
             if (!reason.isNullOrBlank()) "Details: $reason" else ""
 }

@@ -37,7 +37,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Cloud AI Keys Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -109,7 +108,6 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Local 0.5B AI Engine Settings -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -121,7 +119,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Local 0.5B Engine (2 GB RAM Budget)"
+                android:text="Standalone Local 0.5B Engine (2 GB RAM)"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -130,7 +128,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Local llama-server / Ollama Endpoint"
+                android:text="Optional External llama-server / Ollama Endpoint"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -168,41 +166,10 @@
                 android:textColorHint="@color/text_muted"
                 android:textSize="13sp" />
 
-            <Switch
-                android:id="@+id/swCloudFirst"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Cloud-First / Local-Fallback (zero RAM spike online)"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/swQuickAnswer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Quick-Answer Mode (short prompt, max 256 tokens)"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/swExtendedCtx"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Allow n_ctx = 2048 (default 1024 for 2 GB RAM)"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/swSpeakReplies"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Speak replies aloud (Hindi / Indian English TTS)"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp" />
+            <Switch android:id="@+id/swCloudFirst" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Cloud-First / Local-Fallback (zero RAM spike online)" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swQuickAnswer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Quick-Answer Mode (short prompt, max 256 tokens)" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swExtendedCtx" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Allow n_ctx = 2048 (default 1024 for 2 GB RAM)" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swSpeakReplies" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Speak replies aloud (Hindi / Indian English TTS)" android:textColor="@color/text_primary" android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnSaveSettings"
@@ -223,9 +190,27 @@
                 android:text="Unload Local Model &amp; Free RAM Now"
                 android:textColor="@color/nova_amber"
                 android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnTestLocalServer"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="@color/nova_cyan"
+                android:text="Test Standalone Engine &amp; Server Status"
+                android:textColor="@color/amoled_black"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvLocalServerStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Re-open Setup Wizard -->
         <Button
             android:id="@+id/btnOpenWizard"
             android:layout_width="match_parent"

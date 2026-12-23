@@ -18,11 +18,8 @@ data class ImportSummary(
             .toMutableList()
         if (cloudflareAccountUpdated) parts.add("Cloudflare Account ID")
         if (parts.isEmpty()) {
-            return if (duplicatesSkipped > 0) {
-                "No new keys added — $duplicatesSkipped duplicates skipped."
-            } else {
-                "No recognizable API keys found in text."
-            }
+            return if (duplicatesSkipped > 0) "No new keys added — $duplicatesSkipped duplicates skipped."
+            else "No recognizable API keys found in text."
         }
         return "Imported: ${parts.joinToString(", ")} — $duplicatesSkipped duplicates skipped"
     }
@@ -33,21 +30,15 @@ class ApiKeyStore(context: Context) {
     private val prefs: SharedPreferences = createSafePrefs(context.applicationContext)
     private val rotationIndices = ConcurrentHashMap<ApiProvider, Int>()
 
-    private fun createSafePrefs(context: Context): SharedPreferences {
-        return try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                "nova_encrypted_api_keys",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (_: Exception) {
-            context.getSharedPreferences("nova_api_keys_fallback", Context.MODE_PRIVATE)
-        }
+    private fun createSafePrefs(context: Context): SharedPreferences = try {
+        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(
+            context, "nova_encrypted_api_keys", masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    } catch (_: Exception) {
+        context.getSharedPreferences("nova_api_keys_fallback", Context.MODE_PRIVATE)
     }
 
     fun getKeys(provider: ApiProvider): List<String> {
@@ -87,9 +78,7 @@ class ApiKeyStore(context: Context) {
                 if (existingSet.add(k)) {
                     existing.add(k)
                     added++
-                } else {
-                    duplicates++
-                }
+                } else duplicates++
             }
             if (added > 0) {
                 saveKeys(provider, existing)
@@ -102,7 +91,6 @@ class ApiKeyStore(context: Context) {
             cloudflareAccountId = parsed.cloudflareAccountId
             cfUpdated = true
         }
-
         return ImportSummary(addedCounts, duplicates, cfUpdated)
     }
 
@@ -115,20 +103,12 @@ class ApiKeyStore(context: Context) {
 
     fun markKeyFailedAndRotate(provider: ApiProvider) {
         val size = getKeys(provider).size
-        if (size > 1) {
-            val next = ((rotationIndices[provider] ?: 0) + 1) % size
-            rotationIndices[provider] = next
-        }
+        if (size > 1) rotationIndices[provider] = ((rotationIndices[provider] ?: 0) + 1) % size
     }
 
-    fun hasAnyCloudKey(): Boolean {
-        return ApiProvider.values().any { provider ->
-            if (provider == ApiProvider.CLOUDFLARE) {
-                getKeys(provider).isNotEmpty() && !cloudflareAccountId.isNullOrBlank()
-            } else {
-                getKeys(provider).isNotEmpty()
-            }
-        }
+    fun hasAnyCloudKey(): Boolean = ApiProvider.values().any { provider ->
+        if (provider == ApiProvider.CLOUDFLARE) getKeys(provider).isNotEmpty() && !cloudflareAccountId.isNullOrBlank()
+        else getKeys(provider).isNotEmpty()
     }
 
     fun getSummaryText(): String {
@@ -136,17 +116,12 @@ class ApiKeyStore(context: Context) {
         for (provider in ApiProvider.values()) {
             val count = getKeys(provider).size
             if (count > 0) {
-                val extra = if (provider == ApiProvider.CLOUDFLARE && !cloudflareAccountId.isNullOrBlank()) {
-                    " (Account linked)"
-                } else ""
+                val extra = if (provider == ApiProvider.CLOUDFLARE && !cloudflareAccountId.isNullOrBlank()) " (Account linked)" else ""
                 lines.add("• ${provider.displayName}: $count key${if (count > 1) "s" else ""}$extra")
             }
         }
-        return if (lines.isEmpty()) {
-            "No cloud API keys stored yet. Running 100% offline-first."
-        } else {
-            lines.joinToString("\n")
-        }
+        return if (lines.isEmpty()) "No cloud API keys stored yet. Running 100% offline-first."
+        else lines.joinToString("\n")
     }
 
     fun clearAll() {

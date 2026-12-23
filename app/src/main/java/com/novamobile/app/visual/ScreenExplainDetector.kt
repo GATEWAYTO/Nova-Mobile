@@ -1,7 +1,6 @@
 package com.novamobile.app.visual
 
 object ScreenExplainDetector {
-
     private val SCREEN_TRIGGERS = listOf(
         "what is this", "what's this", "whats this",
         "tell me what is this", "tell me what this is",
@@ -19,8 +18,7 @@ object ScreenExplainDetector {
     )
 
     fun isScreenQuery(rawQuery: String): Boolean {
-        val normalized = rawQuery
-            .lowercase()
+        val normalized = rawQuery.lowercase()
             .replace(Regex("""[?!.,:;'"`]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()

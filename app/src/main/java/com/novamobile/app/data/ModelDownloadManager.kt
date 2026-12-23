@@ -64,9 +64,7 @@ class ModelDownloadManager(private val context: Context) {
             val reqBuilder = Request.Builder()
                 .url(DEFAULT_GGUF_URL)
                 .header("User-Agent", "NovaMobile/1.0 (Android)")
-            if (existingBytes > 0L) {
-                reqBuilder.header("Range", "bytes=$existingBytes-")
-            }
+            if (existingBytes > 0L) reqBuilder.header("Range", "bytes=$existingBytes-")
 
             client.newCall(reqBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful && response.code != 206) {
@@ -94,9 +92,7 @@ class ModelDownloadManager(private val context: Context) {
                             onProgress(pct, downloaded / (1024f * 1024f), totalBytes / (1024f * 1024f))
                         }
                     }
-                    if (!isActive) {
-                        return@withContext Result.failure(IllegalStateException("Download cancelled"))
-                    }
+                    if (!isActive) return@withContext Result.failure(IllegalStateException("Download cancelled"))
                     fos.flush()
                 }
 

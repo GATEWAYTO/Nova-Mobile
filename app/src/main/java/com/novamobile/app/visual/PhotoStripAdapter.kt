@@ -20,18 +20,14 @@ class PhotoStripAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PhotoHolder {
-        val view = LayoutInflater.from(parent.context)
-            .inflate(R.layout.item_photo_thumb, parent, false)
+        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_photo_thumb, parent, false)
         return PhotoHolder(view)
     }
 
     override fun onBindViewHolder(holder: PhotoHolder, position: Int) {
         val item = items[position]
         holder.tvCaption.text = item.title
-        holder.ivThumb.load(item.thumbUrl) {
-            crossfade(false)
-            size(640, 480)
-        }
+        holder.ivThumb.load(item.thumbUrl) { crossfade(false); size(640, 480) }
         holder.itemView.setOnClickListener { onPhotoClick(item) }
     }
 

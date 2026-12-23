@@ -16,62 +16,32 @@ import android.provider.Settings
 import com.novamobile.app.data.NovaDatabaseHelper
 import java.util.Locale
 
-/**
- * Instant offline voice command handler for phone utilities & SQLite notes.
- * Returns null if the query should be answered by the AI model instead.
- */
-class PhoneAutomationEngine(
-    private val context: Context,
-    private val db: NovaDatabaseHelper
-) {
+class PhoneAutomationEngine(private val context: Context, private val db: NovaDatabaseHelper) {
 
     fun tryHandleCommand(rawQuery: String): String? {
         val q = rawQuery.trim()
         val lower = q.lowercase(Locale.ROOT)
 
-        // 1. Flashlight / Torch
         if (lower.contains("flashlight") || lower.contains("torch")) {
             val turnOn = lower.contains("on") || lower.contains("jalao") || lower.contains("chalu")
             val turnOff = lower.contains("off") || lower.contains("band")
-            if (turnOn || turnOff) {
-                return setFlashlight(turnOn)
-            }
+            if (turnOn || turnOff) return setFlashlight(turnOn)
         }
+        if ((lower.contains("wifi") || lower.contains("wi-fi")) && (lower.contains("on") || lower.contains("off") || lower.contains("toggle") || lower.contains("open"))) {
+            return handleWifi(lower.contains("on"))
+        }
+        if (lower.contains("volume")) return handleVolume(lower)
+        if (lower.contains("battery")) return readBatteryStatus()
+        if (lower.contains("storage") || lower.contains("free space")) return readStorageStatus()
 
-        // 2. Wi-Fi toggle / panel
-        if (lower.contains("wifi") || lower.contains("wi-fi")) {
-            if (lower.contains("on") || lower.contains("off") || lower.contains("toggle") || lower.contains("open")) {
-                return handleWifi(lower.contains("on"))
-            }
-        }
-
-        // 3. Volume controls
-        if (lower.contains("volume")) {
-            return handleVolume(lower)
-        }
-
-        // 4. Battery & Storage status
-        if (lower.contains("battery")) {
-            return readBatteryStatus()
-        }
-        if (lower.contains("storage") || lower.contains("free space")) {
-            return readStorageStatus()
-        }
-
-        // 5. Timer
         val timerMatch = Regex("""(?:set\s+)?timer\s+(?:for\s+)?(\d+)\s*(second|sec|minute|min|hour|hr)""").find(lower)
         if (timerMatch != null) {
             val amount = timerMatch.groupValues[1].toIntOrNull() ?: 1
             val unit = timerMatch.groupValues[2]
-            val seconds = when {
-                unit.startsWith("hr") || unit.startsWith("hour") -> amount * 3600
-                unit.startsWith("min") -> amount * 60
-                else -> amount
-            }
-            return setTimer(seconds, "$amount $unit")
+            val secs = when { unit.startsWith("hr") || unit.startsWith("hour") -> amount * 3600; unit.startsWith("min") -> amount * 60; else -> amount }
+            return setTimer(secs, "$amount $unit")
         }
 
-        // 6. Alarm
         val alarmMatch = Regex("""(?:set\s+)?alarm\s+(?:for|at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?""").find(lower)
         if (alarmMatch != null) {
             var hour = alarmMatch.groupValues[1].toIntOrNull() ?: 7
@@ -82,111 +52,61 @@ class PhoneAutomationEngine(
             return setAlarm(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
         }
 
-        // 7. Offline SQLite Notes
         if (lower.startsWith("remember ") || lower.startsWith("save note ") || lower.startsWith("take a note ") || lower.startsWith("note ")) {
             val noteBody = q.replaceFirst(Regex("""(?i)^(remember\s+to|remember|save\s+note|take\s+a\s+note|note)\s*"""), "").trim()
-            if (noteBody.isNotBlank()) {
-                db.addNote(noteBody)
-                return "Saved offline note: \"$noteBody\""
-            }
+            if (noteBody.isNotBlank()) { db.addNote(noteBody); return "Saved offline note: \"$noteBody\"" }
         }
         if (lower.contains("show my notes") || lower.contains("read my notes") || lower == "notes" || lower == "my notes") {
             val notes = db.getAllNotes()
-            if (notes.isEmpty()) return "You don't have any offline notes saved yet."
-            return "Your saved notes:\n" + notes.take(10).mapIndexed { i, n -> "${i + 1}. ${n.text}" }.joinToString("\n")
+            return if (notes.isEmpty()) "You don't have any offline notes saved yet."
+            else "Your saved notes:\n" + notes.take(10).mapIndexed { i, n -> "${i + 1}. ${n.text}" }.joinToString("\n")
         }
-        if (lower.contains("clear my notes") || lower.contains("delete all notes")) {
-            val count = db.clearAllNotes()
-            return "Cleared $count saved notes."
-        }
+        if (lower.contains("clear my notes") || lower.contains("delete all notes")) return "Cleared ${db.clearAllNotes()} saved notes."
+        if (lower == "go home" || lower == "home screen") return if (NovaAccessibilityService.instance?.goHome() == true) "Going to Home screen." else "Enable Nova Accessibility Service first."
+        if (lower == "go back") return if (NovaAccessibilityService.instance?.goBack() == true) "Navigated back." else "Enable Nova Accessibility Service first."
 
-        // 8. Global Accessibility navigation
-        if (lower == "go home" || lower == "home screen") {
-            val ok = NovaAccessibilityService.instance?.goHome() == true
-            return if (ok) "Going to Home screen." else "Enable Nova Accessibility Service in Setup Wizard to navigate hands-free."
-        }
-        if (lower == "go back") {
-            val ok = NovaAccessibilityService.instance?.goBack() == true
-            return if (ok) "Navigated back." else "Enable Nova Accessibility Service in Setup Wizard for Go Back."
-        }
-
-        // 9. Open Installed App (e.g., "open whatsapp", "launch youtube", "open calculator")
         val openAppMatch = Regex("""^(?:open|launch|start)\s+([a-zA-Z0-9\s.+_-]{2,30})$""").find(lower)
         if (openAppMatch != null) {
             val targetName = openAppMatch.groupValues[1].trim()
-            if (targetName != "nova" && !targetName.startsWith("nova ")) {
-                val launchRes = launchAppByName(targetName)
-                if (launchRes != null) return launchRes
-            }
+            if (targetName != "nova" && !targetName.startsWith("nova ")) launchAppByName(targetName)?.let { return it }
         }
-
         return null
     }
 
-    private fun setFlashlight(enable: Boolean): String {
-        return try {
-            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val cameraId = cm.cameraIdList.firstOrNull { id ->
-                cm.getCameraCharacteristics(id)
-                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: return "No camera flash hardware found on this device."
-            cm.setTorchMode(cameraId, enable)
-            if (enable) "Flashlight turned ON." else "Flashlight turned OFF."
-        } catch (e: Exception) {
-            "Could not toggle flashlight: ${e.message}"
-        }
-    }
+    private fun setFlashlight(enable: Boolean): String = try {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val camId = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            ?: return "No camera flash hardware found."
+        cm.setTorchMode(camId, enable)
+        if (enable) "Flashlight turned ON." else "Flashlight turned OFF."
+    } catch (e: Exception) { "Could not toggle flashlight: ${e.message}" }
 
     @Suppress("DEPRECATION")
-    private fun handleWifi(enable: Boolean): String {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val intent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-                "Opened quick Wi-Fi & Internet panel."
-            } else {
-                val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                wm.isWifiEnabled = enable
-                if (enable) "Wi-Fi turned ON." else "Wi-Fi turned OFF."
-            }
-        } catch (e: Exception) {
-            "Could not open Wi-Fi settings: ${e.message}"
+    private fun handleWifi(enable: Boolean): String = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "Opened quick Wi-Fi & Internet panel."
+        } else {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wm.isWifiEnabled = enable
+            if (enable) "Wi-Fi turned ON." else "Wi-Fi turned OFF."
         }
-    }
+    } catch (e: Exception) { "Could not open Wi-Fi settings: ${e.message}" }
 
     private fun handleVolume(lower: String): String {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         return when {
-            lower.contains("mute") || lower.contains("silent") -> {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
-                "Media volume muted."
-            }
-            lower.contains("max") || lower.contains("full") -> {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, max, AudioManager.FLAG_SHOW_UI)
-                "Media volume set to maximum."
-            }
-            lower.contains("up") || lower.contains("increase") || lower.contains("louder") -> {
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
-                "Increased volume."
-            }
-            lower.contains("down") || lower.contains("decrease") || lower.contains("lower") -> {
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-                "Decreased volume."
-            }
+            lower.contains("mute") || lower.contains("silent") -> { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI); "Media volume muted." }
+            lower.contains("max") || lower.contains("full") -> { am.setStreamVolume(AudioManager.STREAM_MUSIC, max, AudioManager.FLAG_SHOW_UI); "Media volume set to maximum." }
+            lower.contains("up") || lower.contains("increase") || lower.contains("louder") -> { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); "Increased volume." }
+            lower.contains("down") || lower.contains("decrease") || lower.contains("lower") -> { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); "Decreased volume." }
             else -> {
-                val pctMatch = Regex("""(\d{1,3})\s*%?""").find(lower)
-                val pct = pctMatch?.groupValues?.get(1)?.toIntOrNull()
+                val pct = Regex("""(\d{1,3})\s*%?""").find(lower)?.groupValues?.get(1)?.toIntOrNull()
                 if (pct != null) {
-                    val target = ((pct.coerceIn(0, 100) / 100f) * max).toInt()
-                    am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, ((pct.coerceIn(0, 100) / 100f) * max).toInt(), AudioManager.FLAG_SHOW_UI)
                     "Volume set to ${pct.coerceIn(0, 100)}%."
-                } else {
-                    val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    "Current media volume is ${(cur * 100) / max.coerceAtLeast(1)}%."
-                }
+                } else "Current media volume is ${(am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100) / max.coerceAtLeast(1)}%."
             }
         }
     }
@@ -208,58 +128,29 @@ class PhoneAutomationEngine(
         return String.format(Locale.US, "Internal storage: %.2f GB free out of %.2f GB total.", availGb, totalGb)
     }
 
-    private fun setTimer(seconds: Int, label: String): String {
-        return try {
-            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Nova Timer ($label)")
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-            }
-            context.startActivity(intent)
-            "Setting timer for $label."
-        } catch (e: Exception) {
-            "Could not set timer: ${e.message}"
-        }
-    }
+    private fun setTimer(seconds: Int, label: String): String = try {
+        context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            putExtra(AlarmClock.EXTRA_MESSAGE, "Nova Timer ($label)"); putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+        })
+        "Setting timer for $label."
+    } catch (e: Exception) { "Could not set timer: ${e.message}" }
 
-    private fun setAlarm(hour: Int, minute: Int): String {
-        return try {
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Nova Alarm")
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-            }
-            context.startActivity(intent)
-            String.format(Locale.US, "Setting alarm for %02d:%02d.", hour, minute)
-        } catch (e: Exception) {
-            "Could not set alarm: ${e.message}"
-        }
-    }
+    private fun setAlarm(hour: Int, minute: Int): String = try {
+        context.startActivity(Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute); putExtra(AlarmClock.EXTRA_MESSAGE, "Nova Alarm")
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+        })
+        String.format(Locale.US, "Setting alarm for %02d:%02d.", hour, minute)
+    } catch (e: Exception) { "Could not set alarm: ${e.message}" }
 
     private fun launchAppByName(name: String): String? {
         val pm = context.packageManager
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(mainIntent, 0)
-        val normalizedTarget = name.lowercase(Locale.ROOT).trim()
-
-        val match = apps.firstOrNull { ri ->
-            val label = ri.loadLabel(pm).toString().lowercase(Locale.ROOT)
-            label == normalizedTarget || label.contains(normalizedTarget)
-        } ?: return null
-
-        val pkg = match.activityInfo.packageName
-        val launchIntent = pm.getLaunchIntentForPackage(pkg)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } ?: return null
-
-        return try {
-            context.startActivity(launchIntent)
-            "Opening ${match.loadLabel(pm)}."
-        } catch (e: Exception) {
-            "Could not open ${match.loadLabel(pm)}: ${e.message}"
-        }
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val target = name.lowercase(Locale.ROOT).trim()
+        val match = apps.firstOrNull { val l = it.loadLabel(pm).toString().lowercase(Locale.ROOT); l == target || l.contains(target) } ?: return null
+        val launchIntent = pm.getLaunchIntentForPackage(match.activityInfo.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return null
+        return try { context.startActivity(launchIntent); "Opening ${match.loadLabel(pm)}." } catch (e: Exception) { "Could not open ${match.loadLabel(pm)}: ${e.message}" }
     }
 }

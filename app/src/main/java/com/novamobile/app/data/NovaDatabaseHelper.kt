@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 data class ChatMessage(
     val id: Long = 0L,
-    val role: String, // "user" or "assistant"
+    val role: String,
     val content: String,
     val sourceLabel: String = "NOVA",
     val photos: List<VisualPhoto> = emptyList(),
@@ -51,9 +51,7 @@ class NovaDatabaseHelper(context: Context) :
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1
-    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
     fun insertMessage(msg: ChatMessage): Long {
         if (msg.isCorrupted || msg.content.isBlank()) return -1L
@@ -116,9 +114,7 @@ class NovaDatabaseHelper(context: Context) :
         return notes
     }
 
-    fun clearAllNotes(): Int {
-        return writableDatabase.delete("offline_notes", null, null)
-    }
+    fun clearAllNotes(): Int = writableDatabase.delete("offline_notes", null, null)
 
     private fun serializePhotos(photos: List<VisualPhoto>): String {
         val arr = JSONArray()

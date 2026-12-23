@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Nova Mobile</string>
     <string name="accessibility_service_label">Nova Hands-Free Automation</string>
-    <string name="accessibility_service_desc">Enables Nova Mobile to open apps and perform hands-free voice actions when requested.</string>
+    <string name="accessibility_service_desc">Enables Nova Mobile to open apps, perform hands-free voice actions, and capture quick screen context when you ask what is on screen.</string>
     <string name="wake_word_hint">Say "OpenNova" anytime or tap the orb</string>
     <string name="notif_channel_name">Nova Wake Word Listener</string>
     <string name="notif_listening_title">Nova Mobile Active</string>

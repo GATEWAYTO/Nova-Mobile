@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -57,11 +56,7 @@ class MainActivity : AppCompatActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == NovaWakeWordService.ACTION_WAKE_TRIGGERED) {
                 val inlineCmd = intent.getStringExtra(NovaWakeWordService.EXTRA_COMMAND).orEmpty()
-                if (inlineCmd.isNotBlank()) {
-                    submitPrompt(inlineCmd)
-                } else {
-                    startVoiceCapture()
-                }
+                if (inlineCmd.isNotBlank()) submitPrompt(inlineCmd) else startVoiceCapture()
             }
         }
     }
@@ -69,22 +64,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = PrefsManager(this)
-
-        // Mandatory First-Launch Permission & Offline Installer Wizard gate
         if (!prefs.isSetupComplete || !PermissionManager.hasCorePermissions(this)) {
-            startActivity(Intent(this, SetupWizardActivity::class.java))
-            finish()
-            return
+            startActivity(Intent(this, SetupWizardActivity::class.java)); finish(); return
         }
-
         setContentView(R.layout.activity_main)
         systemMonitor = SystemMonitor(this)
         voiceInputManager = VoiceInputManager(this, lifecycleScope)
-
-        bindViews()
-        setupListeners()
-        loadInitialChat()
-        refreshModeChips()
+        bindViews(); setupListeners(); loadInitialChat(); refreshModeChips()
     }
 
     private fun bindViews() {
@@ -97,83 +83,39 @@ class MainActivity : AppCompatActivity() {
         chipVisualMode = findViewById(R.id.chipVisualMode)
         chipCloudFirst = findViewById(R.id.chipCloudFirst)
         chipWakeService = findViewById(R.id.chipWakeService)
-
-        chatAdapter = ChatAdapter { photo -> openPhotoViewer(photo) }
+        chatAdapter = ChatAdapter { openPhotoViewer(it) }
         rvChat.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         rvChat.adapter = chatAdapter
     }
 
     private fun setupListeners() {
         val app = application as NovaApplication
-
-        findViewById<TextView>(R.id.btnSettings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-
+        findViewById<TextView>(R.id.btnSettings).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         findViewById<TextView>(R.id.btnClearChat).setOnClickListener {
-            app.dbHelper.clearChatHistory()
-            chatAdapter.clear()
-            app.ttsManager.stopSpeaking()
+            app.dbHelper.clearChatHistory(); chatAdapter.clear(); app.ttsManager.stopSpeaking()
             Toast.makeText(this, "Chat history cleared", Toast.LENGTH_SHORT).show()
         }
-
-        chipQuickMode.setOnClickListener {
-            prefs.quickAnswerMode = !prefs.quickAnswerMode
-            refreshModeChips()
-        }
-
-        chipVisualMode.setOnClickListener {
-            prefs.visualModeForced = !prefs.visualModeForced
-            refreshModeChips()
-        }
-
-        chipCloudFirst.setOnClickListener {
-            prefs.cloudFirst = !prefs.cloudFirst
-            refreshModeChips()
-        }
-
-        chipWakeService.setOnClickListener {
-            toggleWakeWordService()
-        }
-
-        novaOrb.setOnClickListener {
-            app.ttsManager.stopSpeaking()
-            startVoiceCapture()
-        }
-
-        findViewById<Button>(R.id.btnMic).setOnClickListener {
-            app.ttsManager.stopSpeaking()
-            startVoiceCapture()
-        }
-
+        chipQuickMode.setOnClickListener { prefs.quickAnswerMode = !prefs.quickAnswerMode; refreshModeChips() }
+        chipVisualMode.setOnClickListener { prefs.visualModeForced = !prefs.visualModeForced; refreshModeChips() }
+        chipCloudFirst.setOnClickListener { prefs.cloudFirst = !prefs.cloudFirst; refreshModeChips() }
+        chipWakeService.setOnClickListener { toggleWakeWordService() }
+        novaOrb.setOnClickListener { app.ttsManager.stopSpeaking(); startVoiceCapture() }
+        findViewById<Button>(R.id.btnMic).setOnClickListener { app.ttsManager.stopSpeaking(); startVoiceCapture() }
         findViewById<Button>(R.id.btnSend).setOnClickListener {
             val text = etPrompt.text.toString().trim()
-            if (text.isNotEmpty()) {
-                etPrompt.setText("")
-                submitPrompt(text)
-            }
+            if (text.isNotEmpty()) { etPrompt.setText(""); submitPrompt(text) }
         }
-
         etPrompt.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 val text = etPrompt.text.toString().trim()
-                if (text.isNotEmpty()) {
-                    etPrompt.setText("")
-                    submitPrompt(text)
-                }
+                if (text.isNotEmpty()) { etPrompt.setText(""); submitPrompt(text) }
                 true
             } else false
         }
-
         app.ttsManager.setSpeakingListener { speaking ->
             runOnUiThread {
-                if (speaking) {
-                    novaOrb.setOrbState(NovaOrbView.OrbState.SPEAKING)
-                    tvOrbStatus.text = "Speaking..."
-                } else {
-                    novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
-                    tvOrbStatus.text = getString(R.string.wake_word_hint)
-                }
+                novaOrb.setOrbState(if (speaking) NovaOrbView.OrbState.SPEAKING else NovaOrbView.OrbState.IDLE)
+                tvOrbStatus.text = if (speaking) "Speaking..." else getString(R.string.wake_word_hint)
             }
         }
     }
@@ -190,111 +132,57 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVoiceCapture() {
-        if (!PermissionManager.hasMicPermission(this)) {
-            startActivity(Intent(this, SetupWizardActivity::class.java))
-            return
-        }
+        if (!PermissionManager.hasMicPermission(this)) { startActivity(Intent(this, SetupWizardActivity::class.java)); return }
         val app = application as NovaApplication
         app.ttsManager.playWakeChime()
-        novaOrb.setOrbState(NovaOrbView.OrbState.LISTENING)
-        tvOrbStatus.text = "Listening... speak now"
-
+        novaOrb.setOrbState(NovaOrbView.OrbState.LISTENING); tvOrbStatus.text = "Listening... speak now"
         voiceInputManager.startSingleShotListening(
-            onPartial = { partial ->
-                tvOrbStatus.text = partial
-            },
-            onAmplitude = { amp ->
-                novaOrb.setAmplitude(amp)
-            },
-            onResult = { finalQuery ->
-                novaOrb.setAmplitude(0f)
-                submitPrompt(finalQuery)
-            },
-            onError = { err ->
-                novaOrb.setAmplitude(0f)
-                novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
-                tvOrbStatus.text = err
-            }
+            onPartial = { tvOrbStatus.text = it },
+            onAmplitude = { novaOrb.setAmplitude(it) },
+            onResult = { novaOrb.setAmplitude(0f); submitPrompt(it) },
+            onError = { novaOrb.setAmplitude(0f); novaOrb.setOrbState(NovaOrbView.OrbState.IDLE); tvOrbStatus.text = it }
         )
     }
 
     private fun submitPrompt(query: String) {
         val app = application as NovaApplication
         queryJob?.cancel()
-
         val userMsg = ChatMessage(role = "user", content = query)
         val historySnapshot = chatAdapter.getHistorySnapshot()
         chatAdapter.addMessage(userMsg)
-
-        val placeholderIdx = chatAdapter.addMessage(
-            ChatMessage(role = "assistant", content = "Thinking...", sourceLabel = "NOVA")
-        )
+        val placeholderIdx = chatAdapter.addMessage(ChatMessage(role = "assistant", content = "Thinking...", sourceLabel = "NOVA"))
         rvChat.scrollToPosition(placeholderIdx)
-
-        novaOrb.setOrbState(NovaOrbView.OrbState.THINKING)
-        tvOrbStatus.text = "Thinking..."
+        novaOrb.setOrbState(NovaOrbView.OrbState.THINKING); tvOrbStatus.text = "Thinking..."
 
         queryJob = lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                app.dbHelper.insertMessage(userMsg)
-            }
-
-            val response = app.orchestrator.handleUserQuery(query, historySnapshot) { partial ->
-                runOnUiThread {
-                    chatAdapter.updateMessageAt(
-                        placeholderIdx,
-                        ChatMessage(role = "assistant", content = partial, sourceLabel = "NOVA • Streaming")
-                    )
+            withContext(Dispatchers.IO) { app.dbHelper.insertMessage(userMsg) }
+            val response = app.orchestrator.handleUserQuery(
+                userQuery = query, history = historySnapshot,
+                onStatusUpdate = { status -> runOnUiThread { tvOrbStatus.text = status } },
+                onPartialUpdate = { partial ->
+                    runOnUiThread { chatAdapter.updateMessageAt(placeholderIdx, ChatMessage(role = "assistant", content = partial, sourceLabel = "NOVA • Streaming")) }
                 }
-            }
-
-            val finalMsg = ChatMessage(
-                role = "assistant",
-                content = response.text,
-                sourceLabel = response.providerLabel,
-                photos = response.photos,
-                isCorrupted = response.isCorrupted
             )
+            val finalMsg = ChatMessage(role = "assistant", content = response.text, sourceLabel = response.providerLabel, photos = response.photos, isCorrupted = response.isCorrupted)
             chatAdapter.updateMessageAt(placeholderIdx, finalMsg)
             rvChat.scrollToPosition(placeholderIdx)
-
-            // Corrupted/looped local messages are strictly excluded from persisted chat history
-            if (!response.isCorrupted) {
-                withContext(Dispatchers.IO) {
-                    app.dbHelper.insertMessage(finalMsg)
-                }
-            }
-
-            novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
-            tvOrbStatus.text = getString(R.string.wake_word_hint)
-
-            if (prefs.speakReplies && response.text.isNotBlank()) {
-                app.ttsManager.speak(response.text)
-            }
+            if (!response.isCorrupted) withContext(Dispatchers.IO) { app.dbHelper.insertMessage(finalMsg) }
+            novaOrb.setOrbState(NovaOrbView.OrbState.IDLE); tvOrbStatus.text = getString(R.string.wake_word_hint)
+            if (prefs.speakReplies && response.text.isNotBlank()) app.ttsManager.speak(response.text)
         }
     }
 
     private fun toggleWakeWordService() {
         if (NovaWakeWordService.isRunning) {
-            val stopIntent = Intent(this, NovaWakeWordService::class.java)
-                .setAction(NovaWakeWordService.ACTION_STOP)
-            startService(stopIntent)
+            startService(Intent(this, NovaWakeWordService::class.java).setAction(NovaWakeWordService.ACTION_STOP))
             prefs.wakeWordServiceEnabled = false
             Toast.makeText(this, "Background OpenNova listener stopped", Toast.LENGTH_SHORT).show()
         } else {
-            val voskDir = VoskModelDownloader(this).findInstalledModelDir()
-            if (voskDir == null) {
-                Toast.makeText(
-                    this,
-                    "Install an offline Vosk model in Setup Wizard first for hands-free OpenNova.",
-                    Toast.LENGTH_LONG
-                ).show()
-                startActivity(Intent(this, SetupWizardActivity::class.java))
-                return
+            if (VoskModelDownloader(this).findInstalledModelDir() == null) {
+                Toast.makeText(this, "Install an offline Vosk model in Setup Wizard first.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, SetupWizardActivity::class.java)); return
             }
-            val startIntent = Intent(this, NovaWakeWordService::class.java)
-                .setAction(NovaWakeWordService.ACTION_START)
-            ContextCompat.startForegroundService(this, startIntent)
+            ContextCompat.startForegroundService(this, Intent(this, NovaWakeWordService::class.java).setAction(NovaWakeWordService.ACTION_START))
             prefs.wakeWordServiceEnabled = true
             Toast.makeText(this, "Listening strictly for \"OpenNova\" in background", Toast.LENGTH_SHORT).show()
         }
@@ -316,27 +204,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openPhotoViewer(photo: VisualPhoto) {
-        val intent = Intent(this, PhotoViewerActivity::class.java).apply {
+        startActivity(Intent(this, PhotoViewerActivity::class.java).apply {
             putExtra(PhotoViewerActivity.EXTRA_URL, photo.fullUrl)
             putExtra(PhotoViewerActivity.EXTRA_TITLE, photo.title)
             putExtra(PhotoViewerActivity.EXTRA_CAPTION, photo.caption)
             putExtra(PhotoViewerActivity.EXTRA_SOURCE, photo.sourceUrl)
-        }
-        startActivity(intent)
+        })
     }
 
     override fun onResume() {
         super.onResume()
         NovaWakeWordService.isMainUiForeground = true
         refreshModeChips()
-        val filter = IntentFilter(NovaWakeWordService.ACTION_WAKE_TRIGGERED)
-        ContextCompat.registerReceiver(this, wakeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-
+        ContextCompat.registerReceiver(this, wakeReceiver, IntentFilter(NovaWakeWordService.ACTION_WAKE_TRIGGERED), ContextCompat.RECEIVER_NOT_EXPORTED)
         statsJob?.cancel()
         statsJob = lifecycleScope.launch {
             while (isActive) {
-                val stats = withContext(Dispatchers.IO) { systemMonitor.readStats() }
-                tvSystemMeter.text = stats.formatCompact()
+                tvSystemMeter.text = withContext(Dispatchers.IO) { systemMonitor.readStats().formatCompact() }
                 delay(2500L)
             }
         }
@@ -344,12 +228,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         NovaWakeWordService.isMainUiForeground = false
-        statsJob?.cancel()
-        voiceInputManager.stop()
-        try {
-            unregisterReceiver(wakeReceiver)
-        } catch (_: Exception) {
-        }
+        statsJob?.cancel(); voiceInputManager.stop()
+        try { unregisterReceiver(wakeReceiver) } catch (_: Exception) {}
         super.onPause()
     }
 }

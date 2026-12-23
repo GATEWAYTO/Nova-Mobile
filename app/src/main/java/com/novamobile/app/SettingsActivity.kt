@@ -27,33 +27,23 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var swQuickAnswer: Switch
     private lateinit var swExtendedCtx: Switch
     private lateinit var swSpeakReplies: Switch
-
     private var pendingKeyEditText: EditText? = null
 
-    private val txtFilePicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
+    private val txtFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             try {
-                val text = contentResolver.openInputStream(uri)?.use {
-                    it.readBytes().toString(StandardCharsets.UTF_8)
-                }.orEmpty()
+                val text = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(StandardCharsets.UTF_8) }.orEmpty()
                 pendingKeyEditText?.let { et ->
-                    val existing = et.text.toString()
-                    val merged = if (existing.isBlank()) text else "$existing\n$text"
-                    et.setText(merged)
-                    et.setSelection(merged.length)
+                    val merged = if (et.text.isBlank()) text else "${et.text}\n$text"
+                    et.setText(merged); et.setSelection(merged.length)
                 }
-            } catch (e: Exception) {
-                Toast.makeText(this, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show()
-            }
+            } catch (e: Exception) { Toast.makeText(this, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show() }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
-
         prefs = PrefsManager(this)
         val app = application as NovaApplication
 
@@ -65,69 +55,47 @@ class SettingsActivity : AppCompatActivity() {
         swQuickAnswer = findViewById(R.id.swQuickAnswer)
         swExtendedCtx = findViewById(R.id.swExtendedCtx)
         swSpeakReplies = findViewById(R.id.swSpeakReplies)
-
         loadSettings()
 
         findViewById<Button>(R.id.btnSettingsBack).setOnClickListener { finish() }
-
         findViewById<Button>(R.id.btnImportKeys).setOnClickListener {
-            ApiKeyImportDialog.show(
-                context = this,
-                apiKeyStore = app.apiKeyStore,
-                onPickTxtFileRequested = { targetEt ->
-                    pendingKeyEditText = targetEt
-                    txtFilePicker.launch(arrayOf("text/plain", "text/*", "*/*"))
-                },
-                onImported = {
-                    tvKeysOverview.text = app.apiKeyStore.getSummaryText()
-                }
+            ApiKeyImportDialog.show(this, app.apiKeyStore,
+                onPickTxtFileRequested = { targetEt -> pendingKeyEditText = targetEt; txtFilePicker.launch(arrayOf("text/plain", "text/*", "*/*")) },
+                onImported = { tvKeysOverview.text = app.apiKeyStore.getSummaryText() }
             )
         }
-
         findViewById<Button>(R.id.btnTestAllKeys).setOnClickListener {
             tvKeyTestResults.text = "Testing all imported keys..."
-            lifecycleScope.launch {
-                val resultText = app.cloudClient.testAllImportedKeys()
-                tvKeyTestResults.text = resultText
-            }
+            lifecycleScope.launch { tvKeyTestResults.text = app.cloudClient.testAllImportedKeys() }
         }
-
         findViewById<Button>(R.id.btnClearAllKeys).setOnClickListener {
-            app.apiKeyStore.clearAll()
-            tvKeysOverview.text = app.apiKeyStore.getSummaryText()
-            tvKeyTestResults.text = ""
+            app.apiKeyStore.clearAll(); tvKeysOverview.text = app.apiKeyStore.getSummaryText(); tvKeyTestResults.text = ""
             Toast.makeText(this, "All stored API keys cleared", Toast.LENGTH_SHORT).show()
         }
-
         findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
             prefs.localEndpointUrl = etLocalEndpoint.text.toString().ifBlank { "http://127.0.0.1:8080" }
             prefs.ollamaModelName = etOllamaModel.text.toString().ifBlank { "qwen2.5:0.5b" }
-            prefs.cloudFirst = swCloudFirst.isChecked
-            prefs.quickAnswerMode = swQuickAnswer.isChecked
-            prefs.extendedContext2048 = swExtendedCtx.isChecked
-            prefs.speakReplies = swSpeakReplies.isChecked
+            prefs.cloudFirst = swCloudFirst.isChecked; prefs.quickAnswerMode = swQuickAnswer.isChecked
+            prefs.extendedContext2048 = swExtendedCtx.isChecked; prefs.speakReplies = swSpeakReplies.isChecked
             Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show()
         }
-
         findViewById<Button>(R.id.btnUnloadLocalModel).setOnClickListener {
-            app.localEngine.unloadModelNow()
-            System.gc()
+            app.localEngine.unloadModelNow(); System.gc()
             Toast.makeText(this, "Local model unloaded & RAM released", Toast.LENGTH_SHORT).show()
         }
-
-        findViewById<Button>(R.id.btnOpenWizard).setOnClickListener {
-            startActivity(Intent(this, SetupWizardActivity::class.java))
+        val tvLocalServerStatus = findViewById<TextView>(R.id.tvLocalServerStatus)
+        findViewById<Button>(R.id.btnTestLocalServer).setOnClickListener {
+            tvLocalServerStatus.text = "Checking standalone JNI engine & local servers..."
+            lifecycleScope.launch { tvLocalServerStatus.text = app.localEngine.checkServerStatus() }
         }
+        findViewById<Button>(R.id.btnOpenWizard).setOnClickListener { startActivity(Intent(this, SetupWizardActivity::class.java)) }
     }
 
     private fun loadSettings() {
         val app = application as NovaApplication
         tvKeysOverview.text = app.apiKeyStore.getSummaryText()
-        etLocalEndpoint.setText(prefs.localEndpointUrl)
-        etOllamaModel.setText(prefs.ollamaModelName)
-        swCloudFirst.isChecked = prefs.cloudFirst
-        swQuickAnswer.isChecked = prefs.quickAnswerMode
-        swExtendedCtx.isChecked = prefs.extendedContext2048
-        swSpeakReplies.isChecked = prefs.speakReplies
+        etLocalEndpoint.setText(prefs.localEndpointUrl); etOllamaModel.setText(prefs.ollamaModelName)
+        swCloudFirst.isChecked = prefs.cloudFirst; swQuickAnswer.isChecked = prefs.quickAnswerMode
+        swExtendedCtx.isChecked = prefs.extendedContext2048; swSpeakReplies.isChecked = prefs.speakReplies
     }
 }

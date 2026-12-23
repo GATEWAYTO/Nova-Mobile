@@ -77,13 +77,10 @@ object ApiKeyParser {
                     continue
                 }
                 val inferred = currentProvider ?: inferProviderFromPrefix(keyVal)
-                if (inferred != null && keyVal.length >= 16) {
-                    found[inferred]?.add(keyVal)
-                }
+                if (inferred != null && keyVal.length >= 16) found[inferred]?.add(keyVal)
                 continue
             }
 
-            // Support .env style CLOUDFLARE_API_TOKEN=... / CF_API_TOKEN=...
             if ((lower.contains("cloudflare") || lower.contains("cf_api")) &&
                 (lower.contains("token") || lower.contains("key"))
             ) {
@@ -119,9 +116,7 @@ object ApiKeyParser {
             else -> -1
         }
         if (sep < 0 || sep >= line.length - 1) return null
-        return line.substring(sep + 1)
-            .trim()
-            .trim('"', '\'', ',', ';')
+        return line.substring(sep + 1).trim().trim('"', '\'', ',', ';')
             .takeIf { it.isNotBlank() && !it.contains(" ") }
     }
 

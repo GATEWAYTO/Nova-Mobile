@@ -14,7 +14,6 @@ import org.junit.Test
 import java.nio.charset.StandardCharsets
 
 class NovaCoreUnitTest {
-
     @Test
     fun wakeWord_acceptsOnlyStrictOpenNova() {
         assertTrue(WakeWordMatcher.matchStrict("OpenNova").triggered)
@@ -38,7 +37,6 @@ class NovaCoreUnitTest {
             CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
             CLOUDFLARE_API_TOKEN=cf_dummy_token_abcdefghijklmnopqrstuvwxyz12345
         """.trimIndent()
-
         val parsed = ApiKeyParser.parse(messy)
         assertEquals(1, parsed.keysByProvider[ApiProvider.GEMINI]?.size)
         assertEquals(1, parsed.keysByProvider[ApiProvider.GROQ]?.size)

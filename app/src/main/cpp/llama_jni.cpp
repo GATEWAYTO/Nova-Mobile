@@ -1,8 +1,10 @@
 #include <jni.h>
 #include <android/log.h>
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #ifdef NOVA_HAS_LLAMA_CPP
@@ -16,11 +18,33 @@
 namespace {
 std::mutex g_mutex;
 std::atomic<bool> g_stop_requested(false);
+
 #ifdef NOVA_HAS_LLAMA_CPP
 llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
-#endif
+
+// SFINAE helpers so optional model_params fields compile cleanly across llama.cpp revisions
+template <typename T, typename = void>
+struct has_use_mmap : std::false_type {};
+template <typename T>
+struct has_use_mmap<T, std::void_t<decltype(std::declval<T>().use_mmap)>> : std::true_type {};
+
+template <typename T, typename = void>
+struct has_use_mlock : std::false_type {};
+template <typename T>
+struct has_use_mlock<T, std::void_t<decltype(std::declval<T>().use_mlock)>> : std::true_type {};
+
+template <typename Params>
+void apply_mem_flags(Params& p, bool useMmap, bool useMlock) {
+    if constexpr (has_use_mmap<Params>::value) {
+        p.use_mmap = useMmap;
+    }
+    if constexpr (has_use_mlock<Params>::value) {
+        p.use_mlock = useMlock;
+    }
 }
+#endif
+} // namespace
 
 extern "C" {
 
@@ -42,35 +66,34 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeLoadModel(
 
 #ifdef NOVA_HAS_LLAMA_CPP
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
-    if (g_model) { llama_free_model(g_model); g_model = nullptr; }
+    if (g_model) { llama_model_free(g_model); g_model = nullptr; }
 
     llama_backend_init();
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = (useMmap == JNI_TRUE);
-    mparams.use_mlock = (useMlock == JNI_TRUE);
+    apply_mem_flags(mparams, useMmap == JNI_TRUE, useMlock == JNI_TRUE);
     mparams.n_gpu_layers = 0; // CPU-only 2 GB RAM safety
 
-    g_model = llama_load_model_from_file(modelPath.c_str(), mparams);
+    g_model = llama_model_load_from_file(modelPath.c_str(), mparams);
     if (!g_model) {
         LOGE("Failed to load GGUF model: %s", modelPath.c_str());
         return JNI_FALSE;
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = (nCtx > 2048) ? 2048 : (nCtx < 256 ? 256 : nCtx);
-    cparams.n_batch = (nBatch > 256) ? 256 : (nBatch < 32 ? 32 : nBatch);
+    cparams.n_ctx = static_cast<uint32_t>((nCtx > 2048) ? 2048 : (nCtx < 256 ? 256 : nCtx));
+    cparams.n_batch = static_cast<uint32_t>((nBatch > 256) ? 256 : (nBatch < 32 ? 32 : nBatch));
     cparams.n_threads = (nThreads > 4) ? 4 : (nThreads < 1 ? 1 : nThreads);
     cparams.n_threads_batch = cparams.n_threads;
 
-    g_ctx = llama_new_context_with_model(g_model, cparams);
+    g_ctx = llama_init_from_model(g_model, cparams);
     if (!g_ctx) {
-        llama_free_model(g_model);
+        llama_model_free(g_model);
         g_model = nullptr;
         LOGE("Failed to initialize llama context");
         return JNI_FALSE;
     }
-    LOGI("Loaded GGUF model safely (n_ctx=%u, n_batch=%u, threads=%d, mmap=%d)",
-         cparams.n_ctx, cparams.n_batch, cparams.n_threads, mparams.use_mmap ? 1 : 0);
+    LOGI("Loaded GGUF model safely (n_ctx=%u, n_batch=%u, threads=%d)",
+         cparams.n_ctx, cparams.n_batch, cparams.n_threads);
     return JNI_TRUE;
 #else
     LOGI("Stub native library loaded without llama.cpp sources; path=%s", modelPath.c_str());
@@ -88,7 +111,7 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeUnloadModel(JNIEnv* /* env */, j
     std::lock_guard<std::mutex> lock(g_mutex);
 #ifdef NOVA_HAS_LLAMA_CPP
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
-    if (g_model) { llama_free_model(g_model); g_model = nullptr; }
+    if (g_model) { llama_model_free(g_model); g_model = nullptr; }
     llama_backend_free();
     LOGI("Unloaded GGUF model and freed RAM");
 #endif
@@ -113,6 +136,11 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
     if (!g_model || !g_ctx) {
         return env->NewStringUTF("");
     }
+    const llama_vocab* vocab = llama_model_get_vocab(g_model);
+    if (!vocab) {
+        return env->NewStringUTF("");
+    }
+
     const char* promptChars = env->GetStringUTFChars(jPrompt, nullptr);
     std::string prompt(promptChars ? promptChars : "");
     if (promptChars) env->ReleaseStringUTFChars(jPrompt, promptChars);
@@ -120,31 +148,56 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
     jclass cbClass = callback ? env->GetObjectClass(callback) : nullptr;
     jmethodID onTokenMethod = cbClass ? env->GetMethodID(cbClass, "onTokenBytes", "([B)Z") : nullptr;
 
-    llama_kv_cache_clear(g_ctx);
-    std::vector<llama_token> tokens(prompt.size() + 32);
-    int n_prompt = llama_tokenize(g_model, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
-    if (n_prompt < 0) return env->NewStringUTF("");
-    tokens.resize(n_prompt);
+    llama_memory_clear(llama_get_memory(g_ctx), true);
 
-    llama_batch batch = llama_batch_get_one(tokens.data(), n_prompt, 0, 0);
+    std::vector<llama_token> tokens(prompt.size() + 32);
+    int32_t n_prompt = llama_tokenize(
+            vocab,
+            prompt.c_str(),
+            static_cast<int32_t>(prompt.size()),
+            tokens.data(),
+            static_cast<int32_t>(tokens.size()),
+            true,
+            true);
+    if (n_prompt < 0) {
+        tokens.resize(static_cast<size_t>(-n_prompt));
+        n_prompt = llama_tokenize(
+                vocab,
+                prompt.c_str(),
+                static_cast<int32_t>(prompt.size()),
+                tokens.data(),
+                static_cast<int32_t>(tokens.size()),
+                true,
+                true);
+    }
+    if (n_prompt <= 0) return env->NewStringUTF("");
+    tokens.resize(static_cast<size_t>(n_prompt));
+
+    llama_batch batch = llama_batch_get_one(tokens.data(), n_prompt);
     if (llama_decode(g_ctx, batch) != 0) return env->NewStringUTF("");
 
     std::string output;
-    int n_cur = n_prompt;
     llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(64, repeatPenalty, frequencyPenalty, presencePenalty));
+    llama_sampler_chain_add(
+            smpl,
+            llama_sampler_init_penalties(
+                    llama_vocab_n_tokens(vocab),
+                    64,
+                    repeatPenalty,
+                    frequencyPenalty,
+                    presencePenalty));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(topP, 1));
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.65f));
-    llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    llama_sampler_chain_add(smpl, llama_sampler_init_dist(0xFFFFFFFFu));
 
     for (int i = 0; i < maxTokens && !g_stop_requested.load(); ++i) {
         llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
-        if (llama_token_is_eog(g_model, tok)) break;
+        if (llama_vocab_is_eog(vocab, tok)) break;
 
         char buf[256];
-        int n = llama_token_to_piece(g_model, tok, buf, sizeof(buf), 0, true);
+        int32_t n = llama_token_to_piece(vocab, tok, buf, sizeof(buf), 0, true);
         if (n > 0) {
-            output.append(buf, n);
+            output.append(buf, static_cast<size_t>(n));
             if (callback && onTokenMethod) {
                 jbyteArray arr = env->NewByteArray(n);
                 env->SetByteArrayRegion(arr, 0, n, reinterpret_cast<const jbyte*>(buf));
@@ -153,7 +206,7 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
                 if (!keepGoing) break;
             }
         }
-        llama_batch next = llama_batch_get_one(&tok, 1, n_cur++, 0);
+        llama_batch next = llama_batch_get_one(&tok, 1);
         if (llama_decode(g_ctx, next) != 0) break;
     }
     llama_sampler_free(smpl);

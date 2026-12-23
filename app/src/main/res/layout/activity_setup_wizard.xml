@@ -30,7 +30,6 @@
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
-        <!-- SECTION A: Permissions -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -68,7 +67,8 @@
                 android:id="@+id/cbOptionalAccessibility"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Include optional Accessibility Service (hands-free automation)"
+                android:checked="true"
+                android:text="Include Accessibility Service (hands-free &amp; screen vision)"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -79,45 +79,11 @@
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="10dp">
 
-                <TextView
-                    android:id="@+id/tvPermMic"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingVertical="3dp"
-                    android:text="[ ] Microphone (Required)"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvPermNotif"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingVertical="3dp"
-                    android:text="[ ] Notifications (Required)"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvPermOverlay"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingVertical="3dp"
-                    android:text="[ ] Display Over Other Apps (Floating Pop-Up)"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvPermBattery"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingVertical="3dp"
-                    android:text="[ ] Ignore Battery Optimizations (Background OpenNova)"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvPermAccessibility"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingVertical="3dp"
-                    android:text="[ ] Accessibility Service (Optional)"
-                    android:textSize="13sp" />
+                <TextView android:id="@+id/tvPermMic" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Microphone (Required)" android:textSize="13sp" />
+                <TextView android:id="@+id/tvPermNotif" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Notifications (Required)" android:textSize="13sp" />
+                <TextView android:id="@+id/tvPermOverlay" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Display Over Other Apps (Floating Pop-Up)" android:textSize="13sp" />
+                <TextView android:id="@+id/tvPermBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Ignore Battery Optimizations (Background OpenNova)" android:textSize="13sp" />
+                <TextView android:id="@+id/tvPermAccessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Accessibility Service (Optional / Screen Vision)" android:textSize="13sp" />
             </LinearLayout>
 
             <Button
@@ -130,7 +96,6 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- SECTION B: Step 1 Local 0.5B AI Model Installer -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -142,7 +107,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="2. Local 0.5B AI Model Installer (Offline)"
+                android:text="2. Standalone 0.5B AI Model Installer (Offline)"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -152,7 +117,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Model: Qwen2.5-0.5B-Instruct-Q4_K_M.gguf (~386 MB)
-Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
+Runs 100% inside Nova Mobile via bundled JNI (no Termux needed)."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -202,7 +167,6 @@ Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
             </LinearLayout>
         </LinearLayout>
 
-        <!-- SECTION C: Step 2 Offline Vosk Audio Input Installer & Live Mic Tester -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -225,30 +189,9 @@ Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp">
 
-                <RadioButton
-                    android:id="@+id/rbVoskEnIn"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="Indian English (vosk-model-small-en-in-0.4 ~36 MB)"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <RadioButton
-                    android:id="@+id/rbVoskHi"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Hindi (vosk-model-small-hi-0.22 ~42 MB)"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
-                <RadioButton
-                    android:id="@+id/rbVoskEnUs"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="US English (vosk-model-small-en-us-0.15 ~40 MB)"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                <RadioButton android:id="@+id/rbVoskEnIn" android:layout_width="match_parent" android:layout_height="wrap_content" android:checked="true" android:text="Indian English (vosk-model-small-en-in-0.4 ~36 MB)" android:textColor="@color/text_primary" android:textSize="12sp" />
+                <RadioButton android:id="@+id/rbVoskHi" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Hindi (vosk-model-small-hi-0.22 ~42 MB)" android:textColor="@color/text_primary" android:textSize="12sp" />
+                <RadioButton android:id="@+id/rbVoskEnUs" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="US English (vosk-model-small-en-us-0.15 ~40 MB)" android:textColor="@color/text_primary" android:textSize="12sp" />
             </RadioGroup>
 
             <ProgressBar
@@ -279,7 +222,6 @@ Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
 
-            <!-- Live Mic Level Tester -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -326,7 +268,6 @@ Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
             </LinearLayout>
         </LinearLayout>
 
-        <!-- SECTION D: Optional Bulk Cloud API Key Import -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -338,7 +279,7 @@ Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="4. Cloud AI Keys (Optional Zero-RAM Offload)"
+                android:text="4. Cloud AI Keys (Vision &amp; Zero-RAM Offload)"
                 android:textColor="@color/text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -363,7 +304,6 @@ Safe 2 GB RAM budget: n_ctx=1024, n_batch=128, mmap=true"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Complete Setup Button -->
         <Button
             android:id="@+id/btnFinishWizard"
             android:layout_width="match_parent"

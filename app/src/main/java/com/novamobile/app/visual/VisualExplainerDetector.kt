@@ -1,7 +1,6 @@
 package com.novamobile.app.visual
 
 object VisualExplainerDetector {
-
     private val VISUAL_TRIGGERS = listOf(
         "explain", "teach", "how does", "how do", "how is", "what is", "what are",
         "show me", "diagram", "photo", "picture", "image", "visual", "illustrate",
@@ -12,6 +11,9 @@ object VisualExplainerDetector {
     private val STRIP_PHRASES = listOf(
         "explain how a", "explain how an", "explain how", "explain what is", "explain",
         "teach me about", "teach me", "show me a", "show me an", "show me",
+        "using the image", "using this image", "using an image", "using image",
+        "using the photo", "using this photo", "using a photo", "using photo",
+        "from the image", "in the image", "with the image", "with the photo",
         "with photo", "with photos", "with diagram", "with picture", "with image",
         "diagram of", "picture of", "photo of", "image of", "structure of",
         "how does a", "how does an", "how does", "how do", "what is a", "what is an", "what is",
@@ -30,11 +32,10 @@ object VisualExplainerDetector {
             .replace(Regex("""[?!.,:;()"']"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
-
         for (phrase in STRIP_PHRASES) {
             cleaned = cleaned.replace(Regex("""\b${Regex.escape(phrase)}\b"""), " ")
         }
         cleaned = cleaned.replace(Regex("""\s+"""), " ").trim()
-        return if (cleaned.length >= 2) cleaned.take(64) else query.trim().take(64)
+        return if (cleaned.length >= 2) cleaned.take(64) else ""
     }
 }

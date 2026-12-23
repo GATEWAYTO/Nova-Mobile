@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Paste any keys (.env, bare lines, comma-separated, or labeled like Groq: gsk_...). Duplicates are skipped automatically."
+        android:text="Paste any keys (.env, api_keys_backup.txt blocks, bare lines, or labeled). Duplicates &amp; placeholders are skipped automatically."
         android:textColor="@color/text_secondary"
         android:textSize="12sp"
         android:layout_marginBottom="10dp" />
@@ -48,11 +48,7 @@
         android:layout_height="160dp"
         android:background="@drawable/bg_card_dark"
         android:gravity="top|start"
-        android:hint="AIza...
-gsk_...
-sk-or-...
-CLOUDFLARE_ACCOUNT_ID=...
-CLOUDFLARE_API_TOKEN=..."
+        android:hint="Paste api_keys_backup.txt, .env, or bare keys..."
         android:inputType="textMultiLine|textNoSuggestions"
         android:padding="10dp"
         android:textColor="@color/text_primary"

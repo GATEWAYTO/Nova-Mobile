@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,7 +13,7 @@ android {
         applicationId = "com.novamobile.app"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -23,7 +21,8 @@ android {
 
         if (enableNativeLlama) {
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                // arm64-v8a avoids 32-bit ggml NEON NDK compile errors & halves CI build time
+                abiFilters += listOf("arm64-v8a")
             }
             externalNativeBuild {
                 cmake {
@@ -111,20 +110,14 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.8.4")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-
-    // Lightweight HTTP client (UTF-8 streaming, cloud failover, Wikipedia/Wikimedia/Openverse)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // Low-memory image loading (bounded cache for 2 GB RAM devices)
     implementation("io.coil-kt:coil:2.6.0")
 
     // Offline Speech-to-Text (Vosk)
     implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation("com.alphacephei:vosk-android:0.3.47")
 
-    // Unit testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

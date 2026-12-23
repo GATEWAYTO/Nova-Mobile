@@ -29,167 +29,88 @@ class WebPhotoFetcher(private val context: Context) {
     suspend fun fetchPhotosForTopic(topic: String, maxCount: Int = 4): List<VisualPhoto> =
         withContext(Dispatchers.IO) {
             if (topic.isBlank() || !isOnline()) return@withContext emptyList()
-
             val results = mutableListOf<VisualPhoto>()
             val seenUrls = HashSet<String>()
 
-            // 1. Primary: Wikipedia REST Summary API
-            fetchWikipediaSummaryPhoto(topic)?.let { photo ->
-                if (seenUrls.add(photo.thumbUrl)) results.add(photo)
-            }
-
-            // 2. Primary: Wikimedia Commons MediaWiki Search API (640px thumbnails)
+            fetchWikipediaSummaryPhoto(topic)?.let { if (seenUrls.add(it.thumbUrl)) results.add(it) }
             if (results.size < maxCount) {
-                val commons = fetchWikimediaCommonsPhotos(topic, maxCount - results.size)
-                for (p in commons) {
+                for (p in fetchWikimediaCommonsPhotos(topic, maxCount - results.size)) {
                     if (results.size >= maxCount) break
                     if (seenUrls.add(p.thumbUrl)) results.add(p)
                 }
             }
-
-            // 3. Secondary Fallback: Openverse Public Image API (zero API key required)
             if (results.isEmpty()) {
-                val openverse = fetchOpenversePhotos(topic, maxCount)
-                for (p in openverse) {
+                for (p in fetchOpenversePhotos(topic, maxCount)) {
                     if (results.size >= maxCount) break
                     if (seenUrls.add(p.thumbUrl)) results.add(p)
                 }
             }
-
             results
         }
 
-    private fun isOnline(): Boolean {
-        return try {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                ?: return false
-            val net = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(net) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        } catch (_: Exception) {
-            false
+    private fun isOnline(): Boolean = try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val net = cm.activeNetwork ?: return false
+        cm.getNetworkCapabilities(net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (_: Exception) { false }
+
+    private fun fetchWikipediaSummaryPhoto(topic: String): VisualPhoto? = try {
+        val slug = resolveWikipediaTitle(topic) ?: topic.trim().replace(' ', '_')
+        val encoded = URLEncoder.encode(slug, "UTF-8").replace("+", "%20")
+        val req = Request.Builder().url("https://en.wikipedia.org/api/rest_v1/page/summary/$encoded")
+            .header("User-Agent", USER_AGENT).header("Accept", "application/json").build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val obj = JSONObject(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null)
+            val thumb = obj.optJSONObject("thumbnail")?.optString("source").orEmpty()
+            if (thumb.isBlank()) return null
+            val orig = obj.optJSONObject("originalimage")?.optString("source").orEmpty()
+            val title = obj.optString("title", topic)
+            val extract = obj.optString("description", "").ifBlank { obj.optString("extract", "").take(140) }
+            val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page")
+                .orEmpty().ifBlank { "https://en.wikipedia.org/wiki/$encoded" }
+            VisualPhoto(thumb, orig.ifBlank { thumb }, title, extract, pageUrl)
         }
-    }
+    } catch (_: Exception) { null }
 
-    private fun fetchWikipediaSummaryPhoto(topic: String): VisualPhoto? {
-        return try {
-            val slug = resolveWikipediaTitle(topic) ?: topic.trim().replace(' ', '_')
-            val encoded = URLEncoder.encode(slug, "UTF-8").replace("+", "%20")
-            val url = "https://en.wikipedia.org/api/rest_v1/page/summary/$encoded"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build()
-
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val json = resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null
-                val obj = JSONObject(json)
-                val thumb = obj.optJSONObject("thumbnail")?.optString("source").orEmpty()
-                val orig = obj.optJSONObject("originalimage")?.optString("source").orEmpty()
-                if (thumb.isBlank()) return null
-
-                val title = obj.optString("title", topic)
-                val extract = obj.optString("description", "").ifBlank {
-                    obj.optString("extract", "").take(140)
-                }
-                val pageUrl = obj.optJSONObject("content_urls")
-                    ?.optJSONObject("desktop")
-                    ?.optString("page")
-                    .orEmpty()
-                    .ifBlank { "https://en.wikipedia.org/wiki/$encoded" }
-
-                VisualPhoto(
-                    thumbUrl = thumb,
-                    fullUrl = orig.ifBlank { thumb },
-                    title = title,
-                    caption = extract,
-                    sourceUrl = pageUrl
-                )
-            }
-        } catch (_: Exception) {
-            null
+    private fun resolveWikipediaTitle(topic: String): String? = try {
+        val q = URLEncoder.encode(topic, "UTF-8")
+        val req = Request.Builder().url("https://en.wikipedia.org/w/api.php?action=opensearch&search=$q&limit=1&namespace=0&format=json")
+            .header("User-Agent", USER_AGENT).build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val titles = JSONArray(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null).optJSONArray(1)
+            if (titles != null && titles.length() > 0) titles.optString(0).replace(' ', '_') else null
         }
-    }
-
-    private fun resolveWikipediaTitle(topic: String): String? {
-        return try {
-            val q = URLEncoder.encode(topic, "UTF-8")
-            val url = "https://en.wikipedia.org/w/api.php?action=opensearch&search=$q&limit=1&namespace=0&format=json"
-            val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null
-                val arr = JSONArray(body)
-                val titles = arr.optJSONArray(1)
-                if (titles != null && titles.length() > 0) {
-                    titles.optString(0).replace(' ', '_')
-                } else null
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    } catch (_: Exception) { null }
 
     private fun fetchWikimediaCommonsPhotos(topic: String, limit: Int): List<VisualPhoto> {
         val list = mutableListOf<VisualPhoto>()
         try {
             val q = URLEncoder.encode(topic, "UTF-8")
-            val url = "https://commons.wikimedia.org/w/api.php" +
-                "?action=query&generator=search&gsrnamespace=6&gsrsearch=$q&gsrlimit=${limit + 4}" +
-                "&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=640&format=json"
-
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .build()
-
-            client.newCall(req).execute().use { resp ->
+            val url = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=$q&gsrlimit=${limit + 4}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=640&format=json"
+            client.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute().use { resp ->
                 if (!resp.isSuccessful) return list
-                val body = resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return list
-                val pages = JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: return list
-
+                val pages = JSONObject(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return list)
+                    .optJSONObject("query")?.optJSONObject("pages") ?: return list
                 val keys = pages.keys()
                 while (keys.hasNext() && list.size < limit) {
                     val page = pages.optJSONObject(keys.next()) ?: continue
                     val rawTitle = page.optString("title", "").removePrefix("File:")
                     val lowerTitle = rawTitle.lowercase()
-                    if (lowerTitle.endsWith(".pdf") || lowerTitle.endsWith(".ogg") ||
-                        lowerTitle.endsWith(".ogv") || lowerTitle.endsWith(".webm") ||
-                        lowerTitle.endsWith(".djvu") || lowerTitle.endsWith(".mp3") ||
-                        lowerTitle.endsWith(".wav")
+                    if (lowerTitle.endsWith(".pdf") || lowerTitle.endsWith(".ogg") || lowerTitle.endsWith(".ogv") ||
+                        lowerTitle.endsWith(".webm") || lowerTitle.endsWith(".djvu") || lowerTitle.endsWith(".mp3") || lowerTitle.endsWith(".wav")
                     ) continue
-
-                    val infoArr = page.optJSONArray("imageinfo") ?: continue
-                    if (infoArr.length() == 0) continue
-                    val info = infoArr.getJSONObject(0)
+                    val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
                     val thumbUrl = info.optString("thumburl", "").ifBlank { info.optString("url", "") }
-                    val fullUrl = info.optString("thumburl", "").ifBlank { info.optString("url", "") }
-                    val descUrl = info.optString("descriptionurl", "https://commons.wikimedia.org")
                     if (thumbUrl.isBlank()) continue
-
-                    val rawDesc = info.optJSONObject("extmetadata")
-                        ?.optJSONObject("ImageDescription")
-                        ?.optString("value", "")
-                        .orEmpty()
-                        .replace(Regex("<[^>]*>"), " ")
-                        .replace(Regex("\\s+"), " ")
-                        .trim()
-
-                    list.add(
-                        VisualPhoto(
-                            thumbUrl = thumbUrl,
-                            fullUrl = fullUrl,
-                            title = rawTitle.substringBeforeLast('.').replace('_', ' ').take(80),
-                            caption = rawDesc.ifBlank { "Wikimedia Commons • $topic" }.take(160),
-                            sourceUrl = descUrl
-                        )
-                    )
+                    val descUrl = info.optString("descriptionurl", "https://commons.wikimedia.org")
+                    val rawDesc = info.optJSONObject("extmetadata")?.optJSONObject("ImageDescription")?.optString("value", "")
+                        .orEmpty().replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+                    list.add(VisualPhoto(thumbUrl, thumbUrl, rawTitle.substringBeforeLast('.').replace('_', ' ').take(80), rawDesc.ifBlank { "Wikimedia Commons • $topic" }.take(160), descUrl))
                 }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         return list
     }
 
@@ -197,42 +118,23 @@ class WebPhotoFetcher(private val context: Context) {
         val list = mutableListOf<VisualPhoto>()
         try {
             val q = URLEncoder.encode(topic, "UTF-8")
-            val url = "https://api.openverse.org/v1/images/?q=$q&page_size=$limit"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build()
-
+            val req = Request.Builder().url("https://api.openverse.org/v1/images/?q=$q&page_size=$limit")
+                .header("User-Agent", USER_AGENT).header("Accept", "application/json").build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return list
-                val body = resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return list
-                val results = JSONObject(body).optJSONArray("results") ?: return list
+                val results = JSONObject(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return list).optJSONArray("results") ?: return list
                 for (i in 0 until results.length()) {
                     if (list.size >= limit) break
                     val item = results.optJSONObject(i) ?: continue
                     val thumb = item.optString("thumbnail", "").ifBlank { item.optString("url", "") }
                     val full = item.optString("url", "").ifBlank { thumb }
                     if (thumb.isBlank()) continue
-
-                    val title = item.optString("title", topic).ifBlank { topic }
-                    val creator = item.optString("creator", "Openverse")
-                    val license = item.optString("license", "CC").uppercase()
-                    val source = item.optString("foreign_landing_url", full)
-
-                    list.add(
-                        VisualPhoto(
-                            thumbUrl = thumb,
-                            fullUrl = full,
-                            title = title.take(80),
-                            caption = "By $creator ($license)",
-                            sourceUrl = source
-                        )
-                    )
+                    list.add(VisualPhoto(thumb, full, item.optString("title", topic).ifBlank { topic }.take(80),
+                        "By ${item.optString("creator", "Openverse")} (${item.optString("license", "CC").uppercase()})",
+                        item.optString("foreign_landing_url", full)))
                 }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         return list
     }
 }

@@ -1,9 +1,5 @@
 package com.novamobile.app.ai
 
-/**
- * Lightweight JNI bridge for on-device llama.cpp execution (CPU-only, 2 GB RAM safe).
- * Gracefully degrades to local llama-server / Ollama endpoint if libnova_llama.so is not bundled.
- */
 object LlamaJniBridge {
 
     interface TokenByteCallback {

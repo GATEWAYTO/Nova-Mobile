@@ -23,20 +23,12 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         .build()
 
     private val providerPriority = listOf(
-        ApiProvider.GROQ,
-        ApiProvider.GEMINI,
-        ApiProvider.OPENROUTER,
-        ApiProvider.OPENAI,
-        ApiProvider.XAI,
-        ApiProvider.ANTHROPIC,
-        ApiProvider.CLOUDFLARE
+        ApiProvider.GROQ, ApiProvider.GEMINI, ApiProvider.OPENROUTER,
+        ApiProvider.OPENAI, ApiProvider.XAI, ApiProvider.ANTHROPIC, ApiProvider.CLOUDFLARE
     )
 
     suspend fun generateWithFailover(
-        systemPrompt: String,
-        history: List<ChatMessage>,
-        userMessage: String,
-        maxTokens: Int
+        systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int
     ): Result<AiResponse> = withContext(Dispatchers.IO) {
         val errors = mutableListOf<String>()
         for (provider in providerPriority) {
@@ -48,9 +40,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
                 if (res.isSuccess) {
                     val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
                     if (!TextSanitizer.isCorrupted(clean)) {
-                        return@withContext Result.success(
-                            AiResponse(text = clean, providerLabel = "Cloud (${provider.displayName})")
-                        )
+                        return@withContext Result.success(AiResponse(clean, "Cloud (${provider.displayName})"))
                     }
                 } else {
                     errors.add("${provider.displayName}: ${res.exceptionOrNull()?.message ?: "error"}")
@@ -62,9 +52,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
     }
 
     suspend fun analyzeScreenImage(
-        base64Jpeg: String,
-        userQuestion: String,
-        maxTokens: Int = 320
+        base64Jpeg: String, userQuestion: String, maxTokens: Int = 320
     ): Result<AiResponse> = withContext(Dispatchers.IO) {
         val prompt = "Look at this phone screenshot and answer the user's question clearly in 2-4 short sentences, matching the user's language (English, Hindi, or Hinglish). Identify any object, product, text, diagram, question, or error visible on screen. User question: $userQuestion"
         val errors = mutableListOf<String>()
@@ -73,58 +61,26 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
             val res = callGeminiVision(key, prompt, base64Jpeg, maxTokens)
             if (res.isSuccess) {
                 val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
-                if (!TextSanitizer.isCorrupted(clean)) {
-                    return@withContext Result.success(AiResponse(text = clean, providerLabel = "Vision (Gemini)"))
-                }
-            } else {
-                errors.add("Gemini: ${res.exceptionOrNull()?.message}")
-                keyStore.markKeyFailedAndRotate(ApiProvider.GEMINI)
-            }
+                if (!TextSanitizer.isCorrupted(clean)) return@withContext Result.success(AiResponse(clean, "Vision (Gemini)"))
+            } else { errors.add("Gemini: ${res.exceptionOrNull()?.message}"); keyStore.markKeyFailedAndRotate(ApiProvider.GEMINI) }
         }
-
         for (key in keyStore.getKeysInRotationOrder(ApiProvider.GROQ)) {
-            val res = callOpenAiVision(
-                url = "https://api.groq.com/openai/v1/chat/completions",
-                apiKey = key,
-                model = "qwen/qwen3.8-27b",
-                prompt = prompt,
-                base64Jpeg = base64Jpeg,
-                maxTokens = maxTokens
-            )
+            val res = callOpenAiVision("https://api.groq.com/openai/v1/chat/completions", key, "qwen/qwen3.8-27b", prompt, base64Jpeg, maxTokens)
             if (res.isSuccess) {
                 val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
-                if (!TextSanitizer.isCorrupted(clean)) {
-                    return@withContext Result.success(AiResponse(text = clean, providerLabel = "Vision (Groq)"))
-                }
-            } else {
-                errors.add("Groq: ${res.exceptionOrNull()?.message}")
-                keyStore.markKeyFailedAndRotate(ApiProvider.GROQ)
-            }
+                if (!TextSanitizer.isCorrupted(clean)) return@withContext Result.success(AiResponse(clean, "Vision (Groq)"))
+            } else { errors.add("Groq: ${res.exceptionOrNull()?.message}"); keyStore.markKeyFailedAndRotate(ApiProvider.GROQ) }
         }
-
         for (key in keyStore.getKeysInRotationOrder(ApiProvider.OPENROUTER)) {
-            val res = callOpenAiVision(
-                url = "https://openrouter.ai/api/v1/chat/completions",
-                apiKey = key,
-                model = "nvidia/nemotron-3.5-super-vl:free",
-                prompt = prompt,
-                base64Jpeg = base64Jpeg,
-                maxTokens = maxTokens
-            )
+            val res = callOpenAiVision("https://openrouter.ai/api/v1/chat/completions", key, "nvidia/nemotron-3.5-super-vl:free", prompt, base64Jpeg, maxTokens)
             if (res.isSuccess) {
                 val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
-                if (!TextSanitizer.isCorrupted(clean)) {
-                    return@withContext Result.success(AiResponse(text = clean, providerLabel = "Vision (OpenRouter)"))
-                }
-            } else {
-                errors.add("OpenRouter: ${res.exceptionOrNull()?.message}")
-                keyStore.markKeyFailedAndRotate(ApiProvider.OPENROUTER)
-            }
+                if (!TextSanitizer.isCorrupted(clean)) return@withContext Result.success(AiResponse(clean, "Vision (OpenRouter)"))
+            } else { errors.add("OpenRouter: ${res.exceptionOrNull()?.message}"); keyStore.markKeyFailedAndRotate(ApiProvider.OPENROUTER) }
         }
 
-        val detail = if (errors.isEmpty()) {
-            "Import a Gemini, Groq, or OpenRouter API key in Settings to enable screen analysis."
-        } else errors.take(3).joinToString(" | ")
+        val detail = if (errors.isEmpty()) "Import a Gemini, Groq, or OpenRouter API key in Settings to enable screen analysis."
+        else errors.take(3).joinToString(" | ")
         Result.failure(IllegalStateException(detail))
     }
 
@@ -203,14 +159,11 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         val contentArr = JSONArray()
             .put(JSONObject().put("type", "text").put("text", prompt))
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Jpeg")))
-        val payload = JSONObject()
-            .put("model", model)
+        val payload = JSONObject().put("model", model)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
             .put("max_tokens", maxTokens)
-        val req = Request.Builder().url(url)
-            .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://novamobile.local")
-            .header("X-Title", "Nova Mobile")
+        val req = Request.Builder().url(url).header("Authorization", "Bearer $apiKey")
+            .header("HTTP-Referer", "https://novamobile.local").header("X-Title", "Nova Mobile")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
@@ -228,10 +181,8 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         }
         messages.put(JSONObject().put("role", "user").put("content", userMessage))
         val payload = JSONObject().put("model", model).put("messages", messages).put("max_tokens", maxTokens).put("temperature", 0.65)
-        val req = Request.Builder().url(url)
-            .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://novamobile.local")
-            .header("X-Title", "Nova Mobile")
+        val req = Request.Builder().url(url).header("Authorization", "Bearer $apiKey")
+            .header("HTTP-Referer", "https://novamobile.local").header("X-Title", "Nova Mobile")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()

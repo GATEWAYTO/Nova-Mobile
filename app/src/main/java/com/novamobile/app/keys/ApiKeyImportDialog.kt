@@ -35,16 +35,13 @@ object ApiKeyImportDialog {
             }
         }
 
-        btnPickFile.setOnClickListener {
-            onPickTxtFileRequested(etBulkKeys)
-        }
+        btnPickFile.setOnClickListener { onPickTxtFileRequested(etBulkKeys) }
 
         AlertDialog.Builder(context)
             .setTitle("Import API Keys from Text")
             .setView(view)
             .setPositiveButton("Import & Auto-Detect") { _, _ ->
-                val raw = etBulkKeys.text.toString()
-                val summary = apiKeyStore.importFromText(raw)
+                val summary = apiKeyStore.importFromText(etBulkKeys.text.toString())
                 Toast.makeText(context, summary.formatMessage(), Toast.LENGTH_LONG).show()
                 onImported(summary)
             }

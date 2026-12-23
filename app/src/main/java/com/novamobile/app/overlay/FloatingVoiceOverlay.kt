@@ -19,12 +19,7 @@ import com.novamobile.app.ui.NovaOrbView
 import com.novamobile.app.visual.PhotoStripAdapter
 import com.novamobile.app.visual.VisualPhoto
 
-/**
- * Slim floating voice + photo preview overlay shown ONLY when the main app is minimized/closed
- * and triggered via OpenNova wake word. Auto-hides cleanly after completion.
- */
 class FloatingVoiceOverlay(private val context: Context) {
-
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var rootView: View? = null
@@ -42,9 +37,7 @@ class FloatingVoiceOverlay(private val context: Context) {
         if (!canDraw()) return
         mainHandler.post {
             cancelAutoHide()
-            if (rootView == null) {
-                attachOverlay()
-            }
+            if (rootView == null) attachOverlay()
             orbView?.setOrbState(orbState)
             tvState?.text = stateText
             tvQuery?.text = queryText
@@ -56,12 +49,8 @@ class FloatingVoiceOverlay(private val context: Context) {
 
     fun updatePhotos(photos: List<VisualPhoto>) {
         mainHandler.post {
-            if (photos.isEmpty()) {
-                rvPhotos?.visibility = View.GONE
-            } else {
-                rvPhotos?.visibility = View.VISIBLE
-                photoAdapter?.submitList(photos)
-            }
+            rvPhotos?.visibility = if (photos.isEmpty()) View.GONE else View.VISIBLE
+            if (photos.isNotEmpty()) photoAdapter?.submitList(photos)
         }
     }
 
@@ -78,61 +67,41 @@ class FloatingVoiceOverlay(private val context: Context) {
         mainHandler.post {
             cancelAutoHide()
             val v = rootView ?: return@post
-            try {
-                windowManager.removeView(v)
-            } catch (_: Exception) {
-            }
+            try { windowManager.removeView(v) } catch (_: Exception) {}
             rootView = null
         }
     }
 
-    private fun cancelAutoHide() {
-        autoHideRunnable?.let { mainHandler.removeCallbacks(it) }
-        autoHideRunnable = null
-    }
+    private fun cancelAutoHide() { autoHideRunnable?.let { mainHandler.removeCallbacks(it) }; autoHideRunnable = null }
 
     private fun attachOverlay() {
-        val inflater = LayoutInflater.from(context)
-        val view = inflater.inflate(R.layout.overlay_voice_popup, null)
+        val view = LayoutInflater.from(context).inflate(R.layout.overlay_voice_popup, null)
         orbView = view.findViewById(R.id.overlayOrb)
         tvState = view.findViewById(R.id.tvOverlayState)
         tvQuery = view.findViewById(R.id.tvOverlayQuery)
         tvResponse = view.findViewById(R.id.tvOverlayResponse)
         rvPhotos = view.findViewById(R.id.rvOverlayPhotos)
-        val btnClose = view.findViewById<TextView>(R.id.btnOverlayClose)
-
         photoAdapter = PhotoStripAdapter(emptyList()) { photo ->
-            val intent = Intent(context, PhotoViewerActivity::class.java).apply {
+            context.startActivity(Intent(context, PhotoViewerActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(PhotoViewerActivity.EXTRA_URL, photo.fullUrl)
                 putExtra(PhotoViewerActivity.EXTRA_TITLE, photo.title)
                 putExtra(PhotoViewerActivity.EXTRA_CAPTION, photo.caption)
                 putExtra(PhotoViewerActivity.EXTRA_SOURCE, photo.sourceUrl)
-            }
-            context.startActivity(intent)
+            })
         }
         rvPhotos?.layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
         rvPhotos?.adapter = photoAdapter
-
-        btnClose.setOnClickListener { hide() }
+        view.findViewById<TextView>(R.id.btnOverlayClose).setOnClickListener { hide() }
 
         val marginPx = (16 * context.resources.displayMetrics.density).toInt()
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = marginPx * 2
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = marginPx * 2 }
 
-        try {
-            windowManager.addView(view, params)
-            rootView = view
-        } catch (_: Exception) {
-            rootView = null
-        }
+        try { windowManager.addView(view, params); rootView = view } catch (_: Exception) { rootView = null }
     }
 }

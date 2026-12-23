@@ -6,7 +6,6 @@
     android:orientation="vertical"
     android:padding="12dp">
 
-    <!-- Top Status Bar: Brand, Live RAM/CPU Meter, Clear Chat & Settings -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -64,7 +63,6 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Quick Mode Toggle Chips -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -125,7 +123,6 @@
         </LinearLayout>
     </HorizontalScrollView>
 
-    <!-- Central Glowing NOVA Orb Section -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -148,7 +145,6 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Chat History RecyclerView -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvChat"
         android:layout_width="match_parent"
@@ -157,7 +153,6 @@
         android:clipToPadding="false"
         android:paddingVertical="4dp" />
 
-    <!-- Bottom Input Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
