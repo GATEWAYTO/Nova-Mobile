@@ -135,11 +135,11 @@ class AiOrchestrator(
         val aiRes = if (prefs.cloudFirst && keyStore.hasAnyCloudKey()) {
             val cloud = cloudClient.generateWithFailover(systemPrompt, effectiveHistory, cloudUserMsg, cloudMaxTokens)
             if (cloud.isSuccess) cloud.getOrThrow()
-            else localEngine.generate(systemPrompt, effectiveHistory, localUserMsg, onPartialUpdate, localMaxTokens).getOrElse {
+            else localEngine.generate(systemPrompt, effectiveHistory, localUserMsg, localMaxTokens, onPartialUpdate).getOrElse {
                 AiResponse(text = buildOfflineHint(it.message), providerLabel = "Fallback", isCorrupted = true)
             }
         } else {
-            val local = localEngine.generate(systemPrompt, effectiveHistory, localUserMsg, onPartialUpdate, localMaxTokens)
+            val local = localEngine.generate(systemPrompt, effectiveHistory, localUserMsg, localMaxTokens, onPartialUpdate)
             if (local.isSuccess) local.getOrThrow()
             else if (keyStore.hasAnyCloudKey()) {
                 cloudClient.generateWithFailover(systemPrompt, effectiveHistory, cloudUserMsg, cloudMaxTokens).getOrElse {

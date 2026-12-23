@@ -59,10 +59,10 @@ jobs:
           echo "NOVA_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
 
       - name: Run Unit Tests
-        run: gradle testDebugUnitTest --stacktrace
+        run: gradle testDebugUnitTest --console=plain
 
       - name: Build Signed Standalone Release APK
-        run: gradle assembleRelease --stacktrace
+        run: gradle assembleRelease --console=plain
 
       - name: Verify APK Output
         run: |

@@ -13,8 +13,8 @@ android {
         applicationId = "com.novamobile.app"
         minSdk = 28
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.0.9"
+        versionCode = 12
+        versionName = "1.0.10"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -97,7 +97,8 @@ android {
                 "META-INF/BC1024KE.DSA",
                 "META-INF/BC1024KE.SF",
                 "META-INF/BC2048KE.DSA",
-                "META-INF/BC2048KE.SF"
+                "META-INF/BC2048KE.SF",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
             )
         }
         jniLibs {

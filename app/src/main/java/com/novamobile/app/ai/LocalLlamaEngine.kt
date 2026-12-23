@@ -84,8 +84,8 @@ class LocalLlamaEngine(private val context: Context) {
         systemPrompt: String,
         history: List<ChatMessage>,
         userMessage: String,
-        onPartialUpdate: (String) -> Unit,
-        maxTokensOverride: Int? = null
+        maxTokensOverride: Int? = null,
+        onPartialUpdate: (String) -> Unit
     ): Result<AiResponse> = withContext(Dispatchers.IO) {
         val baseCfg = buildSafetyConfig()
         val cfg = if (maxTokensOverride != null) baseCfg.copy(maxTokens = maxTokensOverride.coerceIn(128, 768)) else baseCfg
@@ -293,7 +293,7 @@ class LocalLlamaEngine(private val context: Context) {
     }
 
     suspend fun runPingSelfTest(): String = withContext(Dispatchers.IO) {
-        val result = generate("Reply with only OK.", emptyList(), "Ping") {}
+        val result = generate("Reply with only OK.", emptyList(), "Ping", null) {}
         if (result.isSuccess) {
             "PASS (${result.getOrNull()?.providerLabel}): Ping -> \"${result.getOrNull()?.text.orEmpty().take(32)}\""
         } else {
