@@ -194,7 +194,8 @@
             <Button
                 android:id="@+id/btnTestLocalServer"
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
                 android:layout_marginTop="8dp"
                 android:backgroundTint="@color/nova_cyan"
                 android:text="Test Standalone Engine &amp; Server Status"
@@ -214,7 +215,8 @@
         <Button
             android:id="@+id/btnOpenWizard"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
+            android:minHeight="46dp"
             android:backgroundTint="@color/surface_elevated"
             android:text="Open Permission &amp; Offline Model Setup Wizard"
             android:textColor="@color/nova_cyan"

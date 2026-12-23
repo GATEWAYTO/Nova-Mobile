@@ -4,8 +4,11 @@
 -dontwarn com.sun.jna.**
 -dontwarn org.vosk.**
 
--keepclasseswithmembernames class com.novamobile.app.ai.LlamaJniBridge {
-    native <methods>;
+# Keep JNI bridge AND its callback interface/implementations intact in Release builds
+-keep class com.novamobile.app.ai.LlamaJniBridge { *; }
+-keep interface com.novamobile.app.ai.LlamaJniBridge$TokenByteCallback { *; }
+-keep class * implements com.novamobile.app.ai.LlamaJniBridge$TokenByteCallback {
+    public boolean onTokenBytes(byte[]);
 }
 
 -dontwarn okhttp3.**

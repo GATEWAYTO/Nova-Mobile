@@ -90,12 +90,14 @@ class LocalLlamaEngine(private val context: Context) {
 
         // 1. Standalone on-device JNI llama.cpp
         val ggufPath = prefs.installedGgufPath ?: modelManager.getDefaultModelFile().absolutePath
+        var jniFailureMsg: String? = null
         if (LlamaJniBridge.isNativeAvailable && File(ggufPath).exists()) {
             val jniResult = generateViaJni(ggufPath, cfg, systemPrompt, history, userMessage, onPartialUpdate)
             if (jniResult.isSuccess) {
                 scheduleIdleUnload()
                 return@withContext jniResult
             }
+            jniFailureMsg = jniResult.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" }
         }
 
         // 2. Optional external local server fallback (Termux llama-server / Ollama)
@@ -121,9 +123,12 @@ class LocalLlamaEngine(private val context: Context) {
             return@withContext altResult
         }
 
-        Result.failure(
-            IllegalStateException("Download the 0.5B GGUF model in Setup Wizard or import a Cloud API key in Settings.")
-        )
+        val detail = if (jniFailureMsg != null) {
+            "Local JNI error ($jniFailureMsg). Try closing background apps to free RAM or import a Cloud API key."
+        } else {
+            "Download the 0.5B GGUF model in Setup Wizard or import a Cloud API key in Settings."
+        }
+        Result.failure(IllegalStateException(detail))
     }
 
     private suspend fun generateViaJni(
@@ -148,7 +153,7 @@ class LocalLlamaEngine(private val context: Context) {
             val loopBreaker = RepetitionLoopBreaker()
             var corrupted = false
 
-            LlamaJniBridge.nativeGenerate(
+            val rawReturned = LlamaJniBridge.nativeGenerate(
                 prompt, cfg.maxTokens, cfg.repeatPenalty, cfg.frequencyPenalty, cfg.presencePenalty, cfg.topP,
                 object : LlamaJniBridge.TokenByteCallback {
                     override fun onTokenBytes(bytes: ByteArray): Boolean {
@@ -168,7 +173,8 @@ class LocalLlamaEngine(private val context: Context) {
 
             val tail = utf8Decoder.flush()
             val finalCheck = loopBreaker.appendAndCheck(tail)
-            val finalText = TextSanitizer.sanitizeFinalText(finalCheck.cleanText)
+            val candidateText = finalCheck.cleanText.ifBlank { rawReturned }
+            val finalText = TextSanitizer.sanitizeFinalText(candidateText)
             val isBad = corrupted || finalCheck.corrupted || TextSanitizer.isCorrupted(finalText)
             Result.success(
                 AiResponse(

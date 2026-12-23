@@ -156,7 +156,15 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
     if (promptChars) env->ReleaseStringUTFChars(jPrompt, promptChars);
 
     jclass cbClass = callback ? env->GetObjectClass(callback) : nullptr;
-    jmethodID onTokenMethod = cbClass ? env->GetMethodID(cbClass, "onTokenBytes", "([B)Z") : nullptr;
+    jmethodID onTokenMethod = nullptr;
+    if (cbClass) {
+        onTokenMethod = env->GetMethodID(cbClass, "onTokenBytes", "([B)Z");
+        if (env->ExceptionCheck()) {
+            LOGE("onTokenBytes callback lookup failed; falling back to non-streaming return");
+            env->ExceptionClear();
+            onTokenMethod = nullptr;
+        }
+    }
 
     llama_memory_clear(llama_get_memory(g_ctx), true);
 
