@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(nova_llama LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Place llama.cpp repository at app/src/main/cpp/llama.cpp when building with -Pnova.enableNativeLlama=true
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/CMakeLists.txt")
+    set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    add_subdirectory(llama.cpp)
+    add_library(nova_llama SHARED llama_jni.cpp)
+    target_compile_definitions(nova_llama PRIVATE NOVA_HAS_LLAMA_CPP=1)
+    target_link_libraries(nova_llama PRIVATE llama log android)
+else()
+    add_library(nova_llama SHARED llama_jni.cpp)
+    target_link_libraries(nova_llama PRIVATE log android)
+endif()

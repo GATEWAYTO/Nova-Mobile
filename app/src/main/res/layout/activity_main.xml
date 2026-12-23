@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/amoled_black"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Top Status Bar: Brand, Live RAM/CPU Meter, Clear Chat & Settings -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvAppTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="NOVA MOBILE"
+                android:textColor="@color/nova_cyan"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.12" />
+
+            <TextView
+                android:id="@+id/tvSystemMeter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="RAM: -- MB | CPU: --%"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btnClearChat"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_chip_off"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="Clear"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnSettings"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_chip_off"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="Settings"
+            android:textColor="@color/nova_cyan"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Quick Mode Toggle Chips -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/chipQuickMode"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_on"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Quick Q&amp;A: ON"
+                android:textColor="@color/nova_cyan"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/chipVisualMode"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_on"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Visual Mode: AUTO"
+                android:textColor="@color/nova_cyan"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/chipCloudFirst"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="Local-First"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/chipWakeService"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:background="@drawable/bg_chip_off"
+                android:gravity="center"
+                android:paddingHorizontal="12dp"
+                android:text="OpenNova BG: OFF"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Central Glowing NOVA Orb Section -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingVertical="4dp">
+
+        <com.novamobile.app.ui.NovaOrbView
+            android:id="@+id/novaOrb"
+            android:layout_width="116dp"
+            android:layout_height="116dp" />
+
+        <TextView
+            android:id="@+id/tvOrbStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/wake_word_hint"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Chat History RecyclerView -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvChat"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingVertical="4dp" />
+
+    <!-- Bottom Input Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="6dp">
+
+        <EditText
+            android:id="@+id/etPrompt"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_input_box"
+            android:hint="Ask Nova or say OpenNova..."
+            android:imeOptions="actionSend"
+            android:inputType="textCapSentences"
+            android:maxLines="2"
+            android:paddingHorizontal="16dp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_muted"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnMic"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="@color/surface_elevated"
+            android:padding="0dp"
+            android:text="MIC"
+            android:textColor="@color/nova_cyan"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnSend"
+            android:layout_width="56dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="@color/nova_cyan"
+            android:padding="0dp"
+            android:text="GO"
+            android:textColor="@color/amoled_black"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

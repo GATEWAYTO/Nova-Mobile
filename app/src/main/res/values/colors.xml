@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="amoled_black">#000000</color>
+    <color name="surface_dark">#0B0F14</color>
+    <color name="surface_card">#111822</color>
+    <color name="surface_elevated">#182230</color>
+    <color name="border_subtle">#223042</color>
+
+    <color name="nova_cyan">#00E5FF</color>
+    <color name="nova_cyan_dim">#0097A7</color>
+    <color name="nova_violet">#7C4DFF</color>
+    <color name="nova_emerald">#00E676</color>
+    <color name="nova_amber">#FFB300</color>
+    <color name="nova_red">#FF5252</color>
+
+    <color name="text_primary">#F3F7FC</color>
+    <color name="text_secondary">#9FB0C3</color>
+    <color name="text_muted">#66788C</color>
+
+    <color name="bubble_user">#14273D</color>
+    <color name="bubble_assistant">#111822</color>
+</resources>
