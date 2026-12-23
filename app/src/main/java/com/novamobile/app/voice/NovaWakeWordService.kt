@@ -136,7 +136,8 @@ class NovaWakeWordService : LifecycleService() {
                         role = "assistant",
                         content = response.text,
                         sourceLabel = response.providerLabel,
-                        photos = response.photos
+                        photos = response.photos,
+                        files = response.files
                     )
                 )
             }

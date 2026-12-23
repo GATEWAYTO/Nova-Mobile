@@ -124,19 +124,13 @@ class NovaCoreUnitTest {
 
     @Test
     fun generatedFileParser_extractsCodeFilesAndSanitizesNames() {
-        val reply = "Here is your script:
-```python:calc.py
-print(2 + 2)
-```"
+        val reply = "Here is your script:\n```python:calc.py\nprint(2 + 2)\n```"
         val files = GeneratedFileParser.extractFiles(reply, "give me calc.py")
         assertEquals(1, files.size)
         assertEquals("calc.py", files[0].name)
         assertTrue(files[0].content.contains("print(2 + 2)"))
 
-        val replyNoLabel = "```python
-def add(a, b):
-    return a + b
-```"
+        val replyNoLabel = "```python\ndef add(a, b):\n    return a + b\n```"
         val inferred = GeneratedFileParser.extractFiles(replyNoLabel, "create math_utils.py")
         assertEquals(1, inferred.size)
         assertEquals("math_utils.py", inferred[0].name)

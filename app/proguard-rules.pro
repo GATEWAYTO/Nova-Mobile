@@ -21,8 +21,12 @@
 # Keep PdfBox-Android & BouncyCastle intact in minified Release builds
 -keep class com.tom_roush.pdfbox.** { *; }
 -keep class com.tom_roush.fontbox.** { *; }
--keep class org.bouncycastle.** { *; }
+-keep,includedescriptorclasses class org.bouncycastle.** { *; }
+-keep class org.spongycastle.** { *; }
+-keep class com.gemalto.** { *; }
 -dontwarn org.bouncycastle.**
 -dontwarn org.spongycastle.**
 -dontwarn com.gemalto.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
 -dontnote sun.java2d.cmm.kcms.KcmsServiceProvider
