@@ -85,13 +85,13 @@ class NovaWakeWordService : LifecycleService() {
                     sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, inlineCommand))
                 } else {
                     overlay.updatePhotos(emptyList())
-                    overlay.show("Listening...", "", NovaOrbView.OrbState.LISTENING)
+                    overlay.show("LISTENING...", "", NovaOrbView.OrbState.LISTENING)
                 }
             }
 
             override fun onPartialCommand(partialText: String) {
                 if (!isMainUiForeground) {
-                    overlay.show("Listening...", "", NovaOrbView.OrbState.LISTENING)
+                    overlay.show("LISTENING...", "", NovaOrbView.OrbState.LISTENING)
                 }
             }
 
@@ -114,7 +114,7 @@ class NovaWakeWordService : LifecycleService() {
         val app = application as NovaApplication
         if (!ScreenExplainDetector.isScreenQuery(commandText)) {
             overlay.updatePhotos(emptyList())
-            overlay.show("AI Thinking...", "", NovaOrbView.OrbState.THINKING)
+            overlay.show("AI THINKING...", "", NovaOrbView.OrbState.THINKING)
         }
         lifecycleScope.launch(Dispatchers.IO) {
             val history = app.dbHelper.getRecentMessages(10)
@@ -127,7 +127,7 @@ class NovaWakeWordService : LifecycleService() {
                     overlay.show(status, "", NovaOrbView.OrbState.THINKING)
                 },
                 onPartialUpdate = { partial ->
-                    overlay.show("Answering...", partial, NovaOrbView.OrbState.SPEAKING)
+                    overlay.show("ANSWERING...", partial, NovaOrbView.OrbState.SPEAKING)
                 }
             )
             if (!response.isCorrupted) {
@@ -140,7 +140,7 @@ class NovaWakeWordService : LifecycleService() {
                     )
                 )
             }
-            overlay.show("Nova", response.text, NovaOrbView.OrbState.SPEAKING)
+            overlay.show("NOVA", response.text, NovaOrbView.OrbState.SPEAKING)
             overlay.updatePhotos(response.photos)
             if (prefs.speakReplies) {
                 app.ttsManager.speak(response.text)

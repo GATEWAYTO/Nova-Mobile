@@ -5,30 +5,34 @@
     android:gravity="start"
     android:orientation="vertical"
     android:paddingVertical="4dp"
-    android:paddingStart="4dp"
-    android:paddingEnd="24dp">
+    android:paddingStart="2dp"
+    android:paddingEnd="18dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_bubble_assistant"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingVertical="10dp">
 
         <TextView
             android:id="@+id/tvAssistantMeta"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="NOVA"
+            android:layout_marginBottom="4dp"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.06"
+            android:text="// NOVA"
             android:textColor="@color/nova_cyan"
             android:textSize="10sp"
-            android:textStyle="bold"
-            android:layout_marginBottom="4dp" />
+            android:textStyle="bold" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvPhotoStrip"
             android:layout_width="match_parent"
-            android:layout_height="126dp"
+            android:layout_height="122dp"
             android:layout_marginBottom="8dp"
             android:visibility="gone" />
 

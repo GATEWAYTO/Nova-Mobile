@@ -6,15 +6,15 @@
     android:orientation="vertical"
     android:paddingVertical="4dp"
     android:paddingStart="48dp"
-    android:paddingEnd="4dp">
+    android:paddingEnd="2dp">
 
     <TextView
         android:id="@+id/tvUserMessage"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_bubble_user"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="9dp"
         android:textColor="@color/text_primary"
         android:textSize="14sp" />
 </LinearLayout>

@@ -2,18 +2,17 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingHorizontal="12dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp">
+    android:padding="2dp">
 
     <LinearLayout
+        android:id="@+id/overlayGlassCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_overlay_popup"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="12dp">
 
-        <!-- Status Row: Orb + AI Thinking/Status + Close -->
+        <!-- Status Bar: Mini Holographic Iris + AI Thinking/Status + Glass Close Button -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -22,31 +21,46 @@
 
             <com.novamobile.app.ui.NovaOrbView
                 android:id="@+id/overlayOrb"
-                android:layout_width="34dp"
-                android:layout_height="34dp" />
+                android:layout_width="36dp"
+                android:layout_height="36dp" />
 
-            <TextView
-                android:id="@+id/tvOverlayState"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="10dp"
-                android:text="Thinking..."
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvOverlayState"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.08"
+                    android:text="THINKING..."
+                    android:textColor="@color/nova_cyan_bright"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="64dp"
+                    android:layout_height="1.5dp"
+                    android:layout_marginTop="3dp"
+                    android:background="@color/border_active" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/btnOverlayClose"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_glass_circle_off"
                 android:gravity="center"
                 android:text="✕"
-                android:textColor="@color/text_secondary"
-                android:textSize="15sp" />
+                android:textColor="@color/text_primary"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Explanation Pictures Strip (shown when photos explain the answer) -->
+        <!-- Explanation Pictures Strip (only shown when photos explain the answer) -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvOverlayPhotos"
             android:layout_width="match_parent"
@@ -54,7 +68,7 @@
             android:layout_marginTop="10dp"
             android:visibility="gone" />
 
-        <!-- Scrollable Live Caption Text for AI Answer -->
+        <!-- Scrollable Live AI Answer Caption Text -->
         <ScrollView
             android:id="@+id/svOverlayCaption"
             android:layout_width="match_parent"

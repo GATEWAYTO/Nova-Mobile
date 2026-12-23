@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="amoled_black">#000000</color>
-    <color name="surface_dark">#000000</color>
-    <color name="surface_card">#0A0A0A</color>
-    <color name="surface_elevated">#161616</color>
-    <color name="border_subtle">#262626</color>
+    <color name="surface_dark">#030810</color>
+    <color name="surface_card">#CC07111C</color>
+    <color name="surface_elevated">#0D1D2E</color>
+    <color name="border_subtle">#3D38BDF8</color>
+    <color name="border_active">#B838BDF8</color>
 
-    <color name="nova_cyan">#E5E5E5</color>
-    <color name="nova_cyan_dim">#A3A3A3</color>
-    <color name="nova_violet">#262626</color>
-    <color name="nova_emerald">#4ADE80</color>
-    <color name="nova_amber">#FBBF24</color>
+    <color name="nova_cyan">#38BDF8</color>
+    <color name="nova_cyan_bright">#9BE7FF</color>
+    <color name="nova_cyan_dim">#0EA5E9</color>
+    <color name="nova_violet">#0E2A42</color>
+    <color name="nova_emerald">#34D399</color>
+    <color name="nova_amber">#F5B942</color>
     <color name="nova_red">#F87171</color>
 
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#9E9E9E</color>
-    <color name="text_muted">#666666</color>
+    <color name="text_primary">#F0F9FF</color>
+    <color name="text_secondary">#8EB8D4</color>
+    <color name="text_muted">#4F7794</color>
 
-    <color name="bubble_user">#141414</color>
-    <color name="bubble_assistant">#080808</color>
+    <color name="bubble_user">#BF0B1E30</color>
+    <color name="bubble_assistant">#CC040D17</color>
 </resources>
