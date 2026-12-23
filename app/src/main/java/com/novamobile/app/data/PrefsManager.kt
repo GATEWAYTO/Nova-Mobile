@@ -50,4 +50,13 @@ class PrefsManager(context: Context) {
     var installedGgufPath: String?
         get() = prefs.getString("gguf_model_path", null)
         set(value) = prefs.edit().putString("gguf_model_path", value).apply()
+
+    var selectedLocalModelId: String
+        get() = prefs.getString("selected_local_model_id", LocalAiModelOption.QWEN_0_5B.name)
+            ?: LocalAiModelOption.QWEN_0_5B.name
+        set(value) = prefs.edit().putString("selected_local_model_id", value).apply()
+
+    var selectedVoskModelId: String
+        get() = prefs.getString("selected_vosk_model_id", "INDIAN_ENGLISH") ?: "INDIAN_ENGLISH"
+        set(value) = prefs.edit().putString("selected_vosk_model_id", value).apply()
 }

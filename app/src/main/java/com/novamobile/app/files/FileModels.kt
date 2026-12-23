@@ -35,9 +35,13 @@ data class AttachedDocument(
     val truncated: Boolean = false,
     val pageInfo: String = "",
     val isScannedPdf: Boolean = false,
-    val base64Pdf: String? = null
+    val base64Pdf: String? = null,
+    val isImage: Boolean = false,
+    val localImagePath: String? = null,
+    val base64Jpeg: String? = null
 ) {
     fun extensionBadge(): String {
+        if (isImage) return "IMG"
         val ext = fileName.substringAfterLast('.', "").uppercase()
         return if (ext.isNotBlank() && ext.length <= 5) ext else "DOC"
     }

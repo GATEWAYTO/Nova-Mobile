@@ -15,7 +15,7 @@ object GeneratedFileParser {
     private val SUPPORTED_EXTENSIONS = setOf(
         "txt", "py", "md", "html", "htm", "css", "js", "ts", "json", "csv",
         "xml", "kt", "java", "cpp", "c", "h", "sh", "bat", "sql", "yaml", "yml",
-        "ini", "env", "log"
+        "ini", "env", "log", "pdf"
     )
 
     private val LANG_TO_EXT = mapOf(
@@ -118,7 +118,26 @@ object GeneratedFileParser {
 
     fun mediaStoreMimeTypeForFile(fileName: String): String {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        return if (ext == "txt") "text/plain" else "application/octet-stream"
+        return when (ext) {
+            "txt" -> "text/plain"
+            "pdf" -> "application/pdf"
+            else -> "application/octet-stream"
+        }
+    }
+
+    fun wantsPdfGeneration(userQuery: String): Boolean {
+        val lower = userQuery.lowercase(Locale.ROOT)
+        return lower.contains("pdf") && (
+            lower.contains("generate") ||
+                lower.contains("create") ||
+                lower.contains("make") ||
+                lower.contains("build") ||
+                lower.contains("export") ||
+                lower.contains("save") ||
+                lower.contains("give me") ||
+                lower.contains("banao") ||
+                lower.contains("bana")
+            )
     }
 
     /**

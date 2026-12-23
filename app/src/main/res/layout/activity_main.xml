@@ -301,6 +301,15 @@
             android:paddingVertical="6dp"
             android:visibility="gone">
 
+            <ImageView
+                android:id="@+id/ivAttachmentThumb"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                android:contentDescription="Attached picture preview" />
+
             <TextView
                 android:id="@+id/tvAttachmentName"
                 android:layout_width="0dp"

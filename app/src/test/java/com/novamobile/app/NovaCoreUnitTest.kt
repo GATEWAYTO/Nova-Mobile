@@ -4,6 +4,8 @@ import com.novamobile.app.ai.RepetitionLoopBreaker
 import com.novamobile.app.ai.Utf8StreamDecoder
 import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.HistoryMemoryRecall
+import com.novamobile.app.data.LocalAiModelOption
+import com.novamobile.app.voice.VoskModelOption
 import com.novamobile.app.files.GeneratedFileParser
 import com.novamobile.app.keys.ApiKeyParser
 import com.novamobile.app.keys.ApiProvider
@@ -154,5 +156,9 @@ class NovaCoreUnitTest {
         )
         assertTrue(exported.contains("नमस्ते 🚀"))
         assertTrue(exported.contains("USER"))
+        assertTrue(GeneratedFileParser.wantsPdfGeneration("generate a pdf on drone with pictures"))
+        assertFalse(GeneratedFileParser.wantsPdfGeneration("explain this pdf"))
+        assertTrue(LocalAiModelOption.values().size >= 4)
+        assertTrue(VoskModelOption.values().size >= 6)
     }
 }

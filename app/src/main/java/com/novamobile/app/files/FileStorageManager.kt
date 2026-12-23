@@ -28,8 +28,11 @@ class FileStorageManager(private val context: Context) {
      * AND copies it into public Download/NovaMobile/ on Android 10+ (API 29+) with zero permissions.
      */
     fun saveGeneratedFile(rawFileName: String, content: String): GeneratedFile {
+        return saveBinaryFile(rawFileName, content.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    fun saveBinaryFile(rawFileName: String, bytes: ByteArray): GeneratedFile {
         val safeName = GeneratedFileParser.sanitizeFileName(rawFileName)
-        val bytes = content.toByteArray(StandardCharsets.UTF_8)
         val localDir = getGeneratedDir()
         val localFile = uniqueLocalFile(localDir, safeName)
         localFile.writeBytes(bytes)
@@ -74,10 +77,23 @@ class FileStorageManager(private val context: Context) {
         }
     }
 
+    fun readFileBytes(file: GeneratedFile): ByteArray? {
+        return try {
+            val f = File(file.localPath)
+            if (f.exists()) f.readBytes() else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun writeTextToUri(uri: Uri, content: String): Result<Unit> {
+        return writeBytesToUri(uri, content.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    fun writeBytesToUri(uri: Uri, bytes: ByteArray): Result<Unit> {
         return try {
             context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(content.toByteArray(StandardCharsets.UTF_8))
+                out.write(bytes)
                 out.flush()
             } ?: return Result.failure(IllegalStateException("Could not open destination stream."))
             Result.success(Unit)

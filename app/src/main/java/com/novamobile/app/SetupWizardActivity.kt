@@ -3,17 +3,21 @@ package com.novamobile.app
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ProgressBar
-import android.widget.RadioButton
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.novamobile.app.data.LocalAiModelOption
 import com.novamobile.app.data.ModelDownloadManager
 import com.novamobile.app.data.PrefsManager
 import com.novamobile.app.keys.ApiKeyImportDialog
@@ -42,11 +46,11 @@ class SetupWizardActivity : AppCompatActivity() {
     private lateinit var tvPermOverlay: TextView
     private lateinit var tvPermBattery: TextView
     private lateinit var tvPermAccessibility: TextView
+    private lateinit var spLocalAiModel: Spinner
     private lateinit var pbModelDownload: ProgressBar
     private lateinit var tvModelStatus: TextView
     private lateinit var btnDownloadModel: Button
-    private lateinit var rbVoskEnIn: RadioButton
-    private lateinit var rbVoskHi: RadioButton
+    private lateinit var spVoskModel: Spinner
     private lateinit var pbVoskDownload: ProgressBar
     private lateinit var tvVoskStatus: TextView
     private lateinit var btnDownloadVosk: Button
@@ -63,6 +67,9 @@ class SetupWizardActivity : AppCompatActivity() {
     private var modelDownloadJob: Job? = null
     private var voskDownloadJob: Job? = null
     private var pendingKeyEditText: EditText? = null
+
+    private val localModelOptions = LocalAiModelOption.values()
+    private val voskModelOptions = VoskModelOption.values()
 
     private val runtimePermLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refreshPermissionChecks()
@@ -86,7 +93,7 @@ class SetupWizardActivity : AppCompatActivity() {
         setContentView(R.layout.activity_setup_wizard)
         prefs = PrefsManager(this); modelDownloader = ModelDownloadManager(this)
         voskDownloader = VoskModelDownloader(this); micTester = MicLevelTester(this); systemMonitor = SystemMonitor(this)
-        bindViews(); setupListeners(); refreshAllStatuses()
+        bindViews(); setupDropdowns(); setupListeners(); refreshAllStatuses()
     }
 
     private fun bindViews() {
@@ -96,11 +103,52 @@ class SetupWizardActivity : AppCompatActivity() {
         tvPermMic = findViewById(R.id.tvPermMic); tvPermNotif = findViewById(R.id.tvPermNotif)
         tvPermOverlay = findViewById(R.id.tvPermOverlay); tvPermBattery = findViewById(R.id.tvPermBattery)
         tvPermAccessibility = findViewById(R.id.tvPermAccessibility)
+        spLocalAiModel = findViewById(R.id.spLocalAiModel)
         pbModelDownload = findViewById(R.id.pbModelDownload); tvModelStatus = findViewById(R.id.tvModelStatus); btnDownloadModel = findViewById(R.id.btnDownloadModel)
-        rbVoskEnIn = findViewById(R.id.rbVoskEnIn); rbVoskHi = findViewById(R.id.rbVoskHi)
+        spVoskModel = findViewById(R.id.spVoskModel)
         pbVoskDownload = findViewById(R.id.pbVoskDownload); tvVoskStatus = findViewById(R.id.tvVoskStatus); btnDownloadVosk = findViewById(R.id.btnDownloadVosk)
         pbMicLevel = findViewById(R.id.pbMicLevel); btnTestMic = findViewById(R.id.btnTestMic); tvMicStatus = findViewById(R.id.tvMicStatus)
         tvWizardKeysSummary = findViewById(R.id.tvWizardKeysSummary); btnFinishWizard = findViewById(R.id.btnFinishWizard)
+    }
+
+    private fun setupDropdowns() {
+        val modelLabels = localModelOptions.map { it.displayName }
+        val modelAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, modelLabels)
+        modelAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spLocalAiModel.adapter = modelAdapter
+        val savedModelIdx = localModelOptions.indexOfFirst { it.name == prefs.selectedLocalModelId }.coerceAtLeast(0)
+        spLocalAiModel.setSelection(savedModelIdx)
+
+        spLocalAiModel.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selected = localModelOptions[position]
+                prefs.selectedLocalModelId = selected.name
+                if (modelDownloader.isModelInstalled(selected)) {
+                    prefs.installedGgufPath = modelDownloader.getModelFile(selected).absolutePath
+                    pbModelDownload.progress = 100
+                    tvModelStatus.text = "Active & installed: ${selected.fileName}"
+                    btnDownloadModel.text = "Use Installed Model"
+                } else {
+                    pbModelDownload.progress = 0
+                    tvModelStatus.text = "Not downloaded yet (${selected.approxSizeMb} MB, rec. ${selected.minRamGb} GB+ RAM)."
+                    btnDownloadModel.text = "Download Selected Model"
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val voskLabels = voskModelOptions.map { it.displayName }
+        val voskAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, voskLabels)
+        voskAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spVoskModel.adapter = voskAdapter
+        val savedVoskIdx = voskModelOptions.indexOfFirst { it.name == prefs.selectedVoskModelId }.coerceAtLeast(0)
+        spVoskModel.setSelection(savedVoskIdx)
+        spVoskModel.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                prefs.selectedVoskModelId = voskModelOptions[position].name
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
     }
 
     private fun setupListeners() {
@@ -111,16 +159,25 @@ class SetupWizardActivity : AppCompatActivity() {
         }
 
         btnDownloadModel.setOnClickListener {
+            val selected = localModelOptions[spLocalAiModel.selectedItemPosition.coerceIn(localModelOptions.indices)]
             if (modelDownloadJob?.isActive == true) {
-                modelDownloadJob?.cancel(); btnDownloadModel.text = "Download 0.5B Model"; tvModelStatus.text = "Download paused (.part saved)."; return@setOnClickListener
+                modelDownloadJob?.cancel(); btnDownloadModel.text = "Download Selected Model"; tvModelStatus.text = "Download paused (.part saved)."; return@setOnClickListener
+            }
+            if (modelDownloader.isModelInstalled(selected)) {
+                prefs.installedGgufPath = modelDownloader.getModelFile(selected).absolutePath
+                app.localEngine.unloadModelNow()
+                tvModelStatus.text = "Switched active local AI to ${selected.fileName}"
+                Toast.makeText(this, "Active model: ${selected.fileName}", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
             btnDownloadModel.text = "Cancel Download"
             modelDownloadJob = lifecycleScope.launch {
-                val res = modelDownloader.downloadDefaultModel { pct, dlMb, totalMb ->
+                val res = modelDownloader.downloadModel(selected) { pct, dlMb, totalMb ->
                     runOnUiThread { pbModelDownload.progress = pct; tvModelStatus.text = String.format("Downloading: %.1f / %.1f MB (%d%%)", dlMb, totalMb, pct) }
                 }
-                btnDownloadModel.text = "Download 0.5B Model"
+                btnDownloadModel.text = "Download / Use Model"
                 if (res.isSuccess) {
+                    app.localEngine.unloadModelNow()
                     tvModelStatus.text = "Installed: ${res.getOrNull()?.name}. Running Ping self-test..."
                     tvModelStatus.text = "${app.localEngine.runPingSelfTest()}\n${systemMonitor.formatRamLine()}"
                 } else tvModelStatus.text = "Download error: ${res.exceptionOrNull()?.message}"
@@ -136,7 +193,7 @@ class SetupWizardActivity : AppCompatActivity() {
             if (voskDownloadJob?.isActive == true) {
                 voskDownloadJob?.cancel(); btnDownloadVosk.text = "Install Selected Offline Vosk Model"; tvVoskStatus.text = "Cancelled."; return@setOnClickListener
             }
-            val selected = when { rbVoskEnIn.isChecked -> VoskModelOption.INDIAN_ENGLISH; rbVoskHi.isChecked -> VoskModelOption.HINDI; else -> VoskModelOption.US_ENGLISH }
+            val selected = voskModelOptions[spVoskModel.selectedItemPosition.coerceIn(voskModelOptions.indices)]
             btnDownloadVosk.text = "Cancel Vosk Download"
             voskDownloadJob = lifecycleScope.launch {
                 val res = voskDownloader.downloadAndExtract(selected) { pct, msg -> runOnUiThread { pbVoskDownload.progress = pct; tvVoskStatus.text = msg } }
@@ -195,9 +252,10 @@ class SetupWizardActivity : AppCompatActivity() {
         val app = application as NovaApplication
         tvWizardRamBanner.text = systemMonitor.formatRamLine()
         refreshPermissionChecks()
-        if (modelDownloader.isDefaultModelInstalled()) {
-            pbModelDownload.progress = 100; tvModelStatus.text = "Installed: ${ModelDownloadManager.DEFAULT_GGUF_FILENAME}"
-        } else tvModelStatus.text = "Not downloaded yet."
+        val selectedModel = localModelOptions[spLocalAiModel.selectedItemPosition.coerceIn(localModelOptions.indices)]
+        if (modelDownloader.isModelInstalled(selectedModel)) {
+            pbModelDownload.progress = 100; tvModelStatus.text = "Active & installed: ${selectedModel.fileName}"
+        } else tvModelStatus.text = "Not downloaded yet (${selectedModel.approxSizeMb} MB)."
         val installedVosk = voskDownloader.findInstalledModelDir()
         if (installedVosk != null) { pbVoskDownload.progress = 100; tvVoskStatus.text = "Installed offline: ${installedVosk.name}" }
         else tvVoskStatus.text = "No offline Vosk model installed yet."

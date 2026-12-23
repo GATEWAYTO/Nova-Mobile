@@ -11,6 +11,7 @@ import com.novamobile.app.files.AttachedDocument
 import com.novamobile.app.files.FileStorageManager
 import com.novamobile.app.files.GeneratedFile
 import com.novamobile.app.files.GeneratedFileParser
+import com.novamobile.app.files.PdfDocumentGenerator
 import com.novamobile.app.keys.ApiKeyStore
 import com.novamobile.app.visual.ScreenExplainDetector
 import com.novamobile.app.visual.VisualExplainerDetector
@@ -30,7 +31,8 @@ class AiOrchestrator(
     private val keyStore: ApiKeyStore,
     private val automationEngine: PhoneAutomationEngine,
     private val photoFetcher: WebPhotoFetcher,
-    private val fileStorage: FileStorageManager
+    private val fileStorage: FileStorageManager,
+    private val pdfGenerator: PdfDocumentGenerator
 ) {
     private val prefs = PrefsManager(context)
 
@@ -69,6 +71,39 @@ class AiOrchestrator(
             }
         }
 
+        val wantsPdf = GeneratedFileParser.wantsPdfGeneration(userQuery)
+
+        // 1a. Pasted or uploaded image handling (Vision AI + optional PDF embedding)
+        if (attachedDoc != null && attachedDoc.isImage && attachedDoc.base64Jpeg != null) {
+            onStatusUpdate?.invoke("Analyzing picture...")
+            val visionRes = cloudClient.analyzeScreenImage(
+                base64Jpeg = attachedDoc.base64Jpeg,
+                userQuestion = userQuery,
+                maxTokens = if (wantsPdf) 1024 else 420
+            )
+            val baseAi = visionRes.getOrElse { err ->
+                AiResponse(
+                    text = if (wantsPdf) "Attached image: ${attachedDoc.fileName}.\n$userQuery" else "Could not analyze picture: ${err.message}",
+                    providerLabel = "Image Fallback",
+                    isCorrupted = !wantsPdf
+                )
+            }
+            if (wantsPdf && !baseAi.isCorrupted) {
+                onStatusUpdate?.invoke("Building PDF with picture...")
+                val localImgs = listOfNotNull(attachedDoc.localImagePath)
+                val pdfTitle = userQuery.take(48).ifBlank { attachedDoc.fileName }
+                val pdfBytes = pdfGenerator.generatePdfBytes(pdfTitle, baseAi.text, localImgs, emptyList())
+                if (pdfBytes.isSuccess) {
+                    val fileName = GeneratedFileParser.extractRequestedFilename(userQuery)
+                        ?: "nova_report_${System.currentTimeMillis() % 100000}.pdf"
+                    val finalName = if (fileName.endsWith(".pdf", true)) fileName else "${fileName.substringBeforeLast('.')}.pdf"
+                    val saved = withContext(Dispatchers.IO) { fileStorage.saveBinaryFile(finalName, pdfBytes.getOrThrow()) }
+                    return@coroutineScope baseAi.copy(files = listOf(saved))
+                }
+            }
+            return@coroutineScope attachGeneratedFilesIfAny(baseAi, userQuery)
+        }
+
         // 1b. Scanned/image-only PDF handling via Gemini inlineData (application/pdf)
         if (attachedDoc != null && attachedDoc.isScannedPdf && attachedDoc.base64Pdf != null) {
             onStatusUpdate?.invoke("Reading scanned PDF...")
@@ -88,8 +123,8 @@ class AiOrchestrator(
             return@coroutineScope attachGeneratedFilesIfAny(finalRes, userQuery)
         }
 
-        val wantsFile = GeneratedFileParser.wantsFileGeneration(userQuery)
-        val shouldFetchWebPhotos = prefs.visualModeForced ||
+        val wantsFile = !wantsPdf && GeneratedFileParser.wantsFileGeneration(userQuery)
+        val shouldFetchWebPhotos = prefs.visualModeForced || wantsPdf ||
             (attachedDoc == null && !wantsFile && VisualExplainerDetector.shouldFetchVisuals(userQuery))
 
         val visualDeferred = if (shouldFetchWebPhotos) {
@@ -151,6 +186,23 @@ class AiOrchestrator(
         }
 
         val photos: List<VisualPhoto> = try { visualDeferred?.await() ?: emptyList() } catch (_: Exception) { emptyList() }
+        if (wantsPdf && !aiRes.isCorrupted && aiRes.text.isNotBlank()) {
+            onStatusUpdate?.invoke("Generating PDF...")
+            val pdfTitle = VisualExplainerDetector.extractTopic(userQuery).ifBlank { userQuery.take(48) }
+            val pdfBytes = pdfGenerator.generatePdfBytes(
+                title = pdfTitle.replaceFirstChar { it.uppercase() },
+                bodyText = aiRes.text,
+                localImagePaths = listOfNotNull(attachedDoc?.localImagePath),
+                webPhotos = photos
+            )
+            if (pdfBytes.isSuccess) {
+                val rawName = GeneratedFileParser.extractRequestedFilename(userQuery)
+                    ?: "nova_${pdfTitle.replace(Regex("[^A-Za-z0-9]+"), "_").take(28).trim('_')}.pdf"
+                val finalName = if (rawName.endsWith(".pdf", true)) rawName else "${rawName.substringBeforeLast('.')}.pdf"
+                val savedPdf = withContext(Dispatchers.IO) { fileStorage.saveBinaryFile(finalName, pdfBytes.getOrThrow()) }
+                return@coroutineScope aiRes.copy(photos = photos, files = listOf(savedPdf))
+            }
+        }
         attachGeneratedFilesIfAny(aiRes.copy(photos = photos), userQuery)
     }
 

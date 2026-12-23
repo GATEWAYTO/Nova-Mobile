@@ -13,6 +13,7 @@ import com.novamobile.app.automation.PhoneAutomationEngine
 import com.novamobile.app.data.NovaDatabaseHelper
 import com.novamobile.app.files.DocumentReader
 import com.novamobile.app.files.FileStorageManager
+import com.novamobile.app.files.PdfDocumentGenerator
 import com.novamobile.app.keys.ApiKeyStore
 import com.novamobile.app.visual.WebPhotoFetcher
 import com.novamobile.app.voice.NovaTtsManager
@@ -26,6 +27,7 @@ class NovaApplication : Application(), ImageLoaderFactory {
     lateinit var photoFetcher: WebPhotoFetcher; private set
     lateinit var fileStorageManager: FileStorageManager; private set
     lateinit var documentReader: DocumentReader; private set
+    lateinit var pdfGenerator: PdfDocumentGenerator; private set
     lateinit var orchestrator: AiOrchestrator; private set
     lateinit var ttsManager: NovaTtsManager; private set
 
@@ -39,9 +41,10 @@ class NovaApplication : Application(), ImageLoaderFactory {
         photoFetcher = WebPhotoFetcher(this)
         fileStorageManager = FileStorageManager(this)
         documentReader = DocumentReader(this)
+        pdfGenerator = PdfDocumentGenerator(this)
         orchestrator = AiOrchestrator(
             this, dbHelper, localEngine, cloudClient,
-            apiKeyStore, automationEngine, photoFetcher, fileStorageManager
+            apiKeyStore, automationEngine, photoFetcher, fileStorageManager, pdfGenerator
         )
         ttsManager = NovaTtsManager(this)
     }

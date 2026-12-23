@@ -17,6 +17,7 @@ class ChatAdapter(
     private val onPhotoClick: (VisualPhoto) -> Unit,
     private val onCopyClick: (String) -> Unit,
     private val onSaveMessageClick: (ChatMessage) -> Unit,
+    private val onSavePdfClick: (ChatMessage) -> Unit,
     private val onFileOpen: (GeneratedFile) -> Unit,
     private val onFileShare: (GeneratedFile) -> Unit,
     private val onFileSaveAs: (GeneratedFile) -> Unit
@@ -75,6 +76,7 @@ class ChatAdapter(
             holder.tvMessage.text = msg.content
             holder.btnCopy.setOnClickListener { onCopyClick(msg.content) }
             holder.btnSaveTxt.setOnClickListener { onSaveMessageClick(msg) }
+            holder.btnSavePdf.setOnClickListener { onSavePdfClick(msg) }
 
             if (msg.photos.isNotEmpty()) {
                 holder.rvPhotos.visibility = View.VISIBLE
@@ -118,6 +120,7 @@ class ChatAdapter(
         val tvMeta: TextView = view.findViewById(R.id.tvAssistantMeta)
         val btnCopy: TextView = view.findViewById(R.id.btnCopyAssistant)
         val btnSaveTxt: TextView = view.findViewById(R.id.btnSaveAssistantTxt)
+        val btnSavePdf: TextView = view.findViewById(R.id.btnSaveAssistantPdf)
         val rvPhotos: RecyclerView = view.findViewById(R.id.rvPhotoStrip)
         val tvMessage: TextView = view.findViewById(R.id.tvAssistantMessage)
         val llFiles: LinearLayout = view.findViewById(R.id.llGeneratedFiles)

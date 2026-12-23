@@ -1,4 +1,4 @@
-# Nova Mobile v1.0.10 (Glass Cockpit HUD — File Gen, PDF/TXT Upload, Copy & Export)
+# Nova Mobile v1.0.11 (Glass Cockpit HUD — File Gen, PDF/TXT Upload, Copy & Export)
 
 - **File Generation (`.py`, `.txt`, `.html`, `.json`, `.csv`, `.md`, `.kt`, etc.):** Ask Nova for any script or text file (e.g., *"give me calc.py"* or *"create notes.txt"*), or tap **`.TXT`** on any reply. Downloadable glass file cards appear directly under answers with **OPEN**, **SHARE**, and **SAVE** (`CreateDocument` picker). On Android 10+, files also save automatically to `Downloads/NovaMobile/`.
 - **Upload & Explain `.txt`, `.py`, code, and `.pdf`:** Tap the paperclip icon beside the message box to upload text/code files or PDFs. Offline PDF text extraction uses `com.tom-roush:pdfbox-android:2.0.27.0` (initialized lazily to stay light on 2 GB RAM), with Gemini inline `application/pdf` fallback for scanned PDFs.

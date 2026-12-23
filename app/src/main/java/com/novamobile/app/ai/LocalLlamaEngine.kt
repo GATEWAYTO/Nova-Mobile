@@ -91,7 +91,7 @@ class LocalLlamaEngine(private val context: Context) {
         val cfg = if (maxTokensOverride != null) baseCfg.copy(maxTokens = maxTokensOverride.coerceIn(128, 768)) else baseCfg
 
         // 1. Standalone on-device JNI llama.cpp
-        val ggufPath = prefs.installedGgufPath ?: modelManager.getDefaultModelFile().absolutePath
+        val ggufPath = modelManager.getActiveModelFile().absolutePath
         var jniFailureMsg: String? = null
         if (LlamaJniBridge.isNativeAvailable && File(ggufPath).exists()) {
             val jniResult = generateViaJni(ggufPath, cfg, systemPrompt, history, userMessage, onPartialUpdate)

@@ -15,9 +15,14 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 enum class VoskModelOption(val displayName: String, val folderName: String, val downloadUrl: String, val approxSizeMb: Int) {
-    INDIAN_ENGLISH("Indian English", "vosk-model-small-en-in-0.4", "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip", 36),
-    HINDI("Hindi", "vosk-model-small-hi-0.22", "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip", 42),
-    US_ENGLISH("US English", "vosk-model-small-en-us-0.15", "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip", 40)
+    INDIAN_ENGLISH("Indian English (~36 MB)", "vosk-model-small-en-in-0.4", "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip", 36),
+    HINDI("Hindi (~42 MB)", "vosk-model-small-hi-0.22", "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip", 42),
+    US_ENGLISH("US English (~40 MB)", "vosk-model-small-en-us-0.15", "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip", 40),
+    SPANISH("Spanish (~39 MB)", "vosk-model-small-es-0.42", "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip", 39),
+    FRENCH("French (~41 MB)", "vosk-model-small-fr-0.22", "https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip", 41),
+    GERMAN("German (~45 MB)", "vosk-model-small-de-0.15", "https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip", 45),
+    RUSSIAN("Russian (~45 MB)", "vosk-model-small-ru-0.22", "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip", 45),
+    JAPANESE("Japanese (~48 MB)", "vosk-model-small-ja-0.22", "https://alphacephei.com/vosk/models/vosk-model-small-ja-0.22.zip", 48)
 }
 
 class VoskModelDownloader(private val context: Context) {

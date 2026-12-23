@@ -1,9 +1,12 @@
 package com.novamobile.app.files
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import java.io.ByteArrayOutputStream
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -43,14 +46,71 @@ class DocumentReader(private val context: Context) {
             val mime = resolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
             val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
             val isPdf = ext == "pdf" || mime == "application/pdf"
+            val isImg = mime.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "webp", "bmp")
 
-            if (isPdf) {
-                readPdfDocument(uri, displayName, reportedSize)
-            } else {
-                readTextLikeDocument(uri, displayName, mime, reportedSize)
+            when {
+                isImg -> readImageDocument(uri, displayName, mime, reportedSize)
+                isPdf -> readPdfDocument(uri, displayName, reportedSize)
+                else -> readTextLikeDocument(uri, displayName, mime, reportedSize)
             }
         } catch (e: Exception) {
             Result.failure(IllegalStateException("Could not read file: ${e.message}"))
+        }
+    }
+
+    private fun readImageDocument(
+        uri: Uri,
+        fileName: String,
+        mime: String,
+        reportedSize: Long
+    ): Result<AttachedDocument> {
+        return try {
+            val cacheDir = File(context.cacheDir, "doc_cache")
+            if (!cacheDir.exists()) cacheDir.mkdirs()
+
+            // First pass: decode bounds only so huge camera photos never OOM on 2 GB RAM
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+            val maxDim = 1024
+            var sample = 1
+            while ((boundsOpts.outWidth / sample) > maxDim || (boundsOpts.outHeight / sample) > maxDim) {
+                sample *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val bmp = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return Result.failure(IllegalStateException("Could not decode pasted/selected image."))
+
+            val outStream = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 80, outStream)
+            val jpegBytes = outStream.toByteArray()
+            val width = bmp.width
+            val height = bmp.height
+            bmp.recycle()
+
+            val safeName = if (fileName.contains('.')) fileName else "pasted_image_${System.currentTimeMillis() % 10000}.jpg"
+            val cachedImg = File(cacheDir, "img_${System.currentTimeMillis()}.jpg")
+            cachedImg.writeBytes(jpegBytes)
+
+            val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+            Result.success(
+                AttachedDocument(
+                    fileName = safeName,
+                    mimeType = mime.ifBlank { "image/jpeg" },
+                    sizeBytes = if (reportedSize > 0) reportedSize else jpegBytes.size.toLong(),
+                    extractedText = "",
+                    pageInfo = "${width}x${height}",
+                    isImage = true,
+                    localImagePath = cachedImg.absolutePath,
+                    base64Jpeg = b64
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Image read error: ${e.message}"))
         }
     }
 

@@ -11,12 +11,47 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
+enum class LocalAiModelOption(
+    val displayName: String,
+    val fileName: String,
+    val downloadUrl: String,
+    val approxSizeMb: Int,
+    val minRamGb: Int
+) {
+    QWEN_0_5B(
+        displayName = "Qwen2.5 0.5B Instruct (~386 MB • 2 GB RAM)",
+        fileName = "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        approxSizeMb = 386,
+        minRamGb = 2
+    ),
+    QWEN_1_5B(
+        displayName = "Qwen2.5 1.5B Instruct (~1.0 GB • 4 GB RAM)",
+        fileName = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        approxSizeMb = 1020,
+        minRamGb = 4
+    ),
+    QWEN_3B(
+        displayName = "Qwen2.5 3B Instruct (~2.0 GB • 6-8 GB RAM)",
+        fileName = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+        approxSizeMb = 2050,
+        minRamGb = 6
+    ),
+    QWEN_7B(
+        displayName = "Qwen2.5 7B Instruct (~4.7 GB • 12 GB+ RAM)",
+        fileName = "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+        downloadUrl = "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+        approxSizeMb = 4680,
+        minRamGb = 12
+    )
+}
+
 class ModelDownloadManager(private val context: Context) {
 
     companion object {
         const val DEFAULT_GGUF_FILENAME = "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
-        const val DEFAULT_GGUF_URL =
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
     }
 
     private val client = OkHttpClient.Builder()
@@ -31,11 +66,27 @@ class ModelDownloadManager(private val context: Context) {
         return dir
     }
 
-    fun getDefaultModelFile(): File = File(getModelsDir(), DEFAULT_GGUF_FILENAME)
+    fun getModelFile(option: LocalAiModelOption): File = File(getModelsDir(), option.fileName)
+
+    fun getDefaultModelFile(): File = getModelFile(LocalAiModelOption.QWEN_0_5B)
+
+    fun getActiveModelFile(): File {
+        val saved = PrefsManager(context).installedGgufPath
+        if (!saved.isNullOrBlank()) {
+            val f = File(saved)
+            if (f.exists() && hasGgufMagicHeader(f)) return f
+        }
+        return getDefaultModelFile()
+    }
+
+    fun isModelInstalled(option: LocalAiModelOption): Boolean {
+        val f = getModelFile(option)
+        return f.exists() && f.length() > 100L * 1024L * 1024L && hasGgufMagicHeader(f)
+    }
 
     fun isDefaultModelInstalled(): Boolean {
-        val f = getDefaultModelFile()
-        return f.exists() && f.length() > 100L * 1024L * 1024L && hasGgufMagicHeader(f)
+        val active = getActiveModelFile()
+        return active.exists() && active.length() > 100L * 1024L * 1024L && hasGgufMagicHeader(active)
     }
 
     fun hasGgufMagicHeader(file: File): Boolean {
@@ -54,15 +105,16 @@ class ModelDownloadManager(private val context: Context) {
         }
     }
 
-    suspend fun downloadDefaultModel(
+    suspend fun downloadModel(
+        option: LocalAiModelOption,
         onProgress: (percent: Int, downloadedMb: Float, totalMb: Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val targetFile = getDefaultModelFile()
-        val partFile = File(getModelsDir(), "$DEFAULT_GGUF_FILENAME.part")
+        val targetFile = getModelFile(option)
+        val partFile = File(getModelsDir(), "${option.fileName}.part")
         try {
             val existingBytes = if (partFile.exists()) partFile.length() else 0L
             val reqBuilder = Request.Builder()
-                .url(DEFAULT_GGUF_URL)
+                .url(option.downloadUrl)
                 .header("User-Agent", "NovaMobile/1.0 (Android)")
             if (existingBytes > 0L) reqBuilder.header("Range", "bytes=$existingBytes-")
 
@@ -73,7 +125,11 @@ class ModelDownloadManager(private val context: Context) {
                 val isResumed = response.code == 206
                 val startOffset = if (isResumed) existingBytes else 0L
                 val body = response.body ?: return@withContext Result.failure(IllegalStateException("Empty body"))
-                val totalBytes = if (body.contentLength() > 0) startOffset + body.contentLength() else 390L * 1024L * 1024L
+                val totalBytes = if (body.contentLength() > 0) {
+                    startOffset + body.contentLength()
+                } else {
+                    option.approxSizeMb.toLong() * 1024L * 1024L
+                }
 
                 FileOutputStream(partFile, isResumed).use { fos ->
                     val buffer = ByteArray(64 * 1024)
@@ -106,7 +162,9 @@ class ModelDownloadManager(private val context: Context) {
                 }
                 val finalMb = targetFile.length() / (1024f * 1024f)
                 onProgress(100, finalMb, finalMb)
-                PrefsManager(context).installedGgufPath = targetFile.absolutePath
+                val prefs = PrefsManager(context)
+                prefs.installedGgufPath = targetFile.absolutePath
+                prefs.selectedLocalModelId = option.name
                 Result.success(targetFile)
             }
         } catch (e: Exception) {

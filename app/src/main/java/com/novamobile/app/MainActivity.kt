@@ -19,8 +19,10 @@ import android.widget.TextView
 import android.app.AlertDialog
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.BitmapFactory
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -60,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvChat: RecyclerView
     private lateinit var etPrompt: EditText
     private lateinit var attachmentBar: LinearLayout
+    private lateinit var ivAttachmentThumb: ImageView
     private lateinit var tvAttachmentName: TextView
     private lateinit var btnRemoveAttachment: TextView
 
@@ -77,25 +80,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingSaveAsFile: GeneratedFile? = null
 
     private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
-        val app = application as NovaApplication
-        tvOrbStatus.text = "READING FILE..."
-        lifecycleScope.launch {
-            val res = app.documentReader.readDocument(uri)
-            if (res.isSuccess) {
-                val doc = res.getOrThrow()
-                pendingDocument = doc
-                attachmentBar.visibility = View.VISIBLE
-                tvAttachmentName.text = doc.summaryChipText()
-                tvOrbStatus.text = "FILE READY // ASK A QUESTION OR TAP SEND"
-                if (doc.isScannedPdf && doc.base64Pdf == null) {
-                    Toast.makeText(this@MainActivity, "Scanned PDF exceeds 8 MB inline limit; try a smaller PDF.", Toast.LENGTH_LONG).show()
-                }
-            } else {
-                tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
-                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "Could not read file", Toast.LENGTH_LONG).show()
-            }
-        }
+        if (uri != null) attachUri(uri)
     }
 
     private val saveAsLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
@@ -104,8 +89,8 @@ class MainActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         val app = application as NovaApplication
         lifecycleScope.launch(Dispatchers.IO) {
-            val content = app.fileStorageManager.readFileText(file)
-            val result = if (content != null) app.fileStorageManager.writeTextToUri(uri, content)
+            val bytes = app.fileStorageManager.readFileBytes(file)
+            val result = if (bytes != null) app.fileStorageManager.writeBytesToUri(uri, bytes)
             else Result.failure(IllegalStateException("Source file missing"))
             withContext(Dispatchers.Main) {
                 if (result.isSuccess) {
@@ -113,6 +98,40 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     Toast.makeText(this@MainActivity, "Save failed: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                 }
+            }
+        }
+    }
+
+    private fun attachUri(uri: Uri) {
+        val app = application as NovaApplication
+        tvOrbStatus.text = "READING ATTACHMENT..."
+        lifecycleScope.launch {
+            val res = app.documentReader.readDocument(uri)
+            if (res.isSuccess) {
+                val doc = res.getOrThrow()
+                pendingDocument = doc
+                attachmentBar.visibility = View.VISIBLE
+                tvAttachmentName.text = doc.summaryChipText()
+                if (doc.isImage && !doc.localImagePath.isNullOrBlank()) {
+                    val thumb = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(doc.localImagePath) }
+                    if (thumb != null) {
+                        ivAttachmentThumb.setImageBitmap(thumb)
+                        ivAttachmentThumb.visibility = View.VISIBLE
+                    } else {
+                        ivAttachmentThumb.visibility = View.GONE
+                    }
+                    tvOrbStatus.text = "IMAGE READY // ASK OR GENERATE PDF"
+                } else {
+                    ivAttachmentThumb.setImageDrawable(null)
+                    ivAttachmentThumb.visibility = View.GONE
+                    tvOrbStatus.text = "FILE READY // ASK A QUESTION OR TAP SEND"
+                }
+                if (doc.isScannedPdf && doc.base64Pdf == null) {
+                    Toast.makeText(this@MainActivity, "Scanned PDF exceeds 8 MB inline limit; try a smaller PDF.", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
+                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "Could not read attachment", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -154,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         rvChat = findViewById(R.id.rvChat)
         etPrompt = findViewById(R.id.etPrompt)
         attachmentBar = findViewById(R.id.attachmentBar)
+        ivAttachmentThumb = findViewById(R.id.ivAttachmentThumb)
         tvAttachmentName = findViewById(R.id.tvAttachmentName)
         btnRemoveAttachment = findViewById(R.id.btnRemoveAttachment)
 
@@ -171,6 +191,7 @@ class MainActivity : AppCompatActivity() {
             onPhotoClick = { openPhotoViewer(it) },
             onCopyClick = { copyTextToClipboard(it) },
             onSaveMessageClick = { msg -> saveMessageAsFile(msg) },
+            onSavePdfClick = { msg -> saveMessageAsPdf(msg) },
             onFileOpen = { file -> app.fileStorageManager.openFile(file) },
             onFileShare = { file -> app.fileStorageManager.shareFile(file) },
             onFileSaveAs = { file ->
@@ -273,7 +294,21 @@ class MainActivity : AppCompatActivity() {
             app.ttsManager.stopSpeaking(); startVoiceCapture()
         }
         findViewById<ImageButton>(R.id.btnAttach).setOnClickListener {
-            documentPicker.launch(arrayOf("application/pdf", "text/*", "*/*"))
+            documentPicker.launch(arrayOf("image/*", "application/pdf", "text/*", "*/*"))
+        }
+        // Enable pasting pictures directly from clipboard / Gboard into the text message box
+        ViewCompat.setOnReceiveContentListener(etPrompt, arrayOf("image/*")) { _, payload ->
+            val split = payload.partition { item -> item.uri != null }
+            val uriContent = split.first
+            val remaining = split.second
+            if (uriContent != null && uriContent.clip.itemCount > 0) {
+                val pastedUri = uriContent.clip.getItemAt(0).uri
+                if (pastedUri != null) {
+                    attachUri(pastedUri)
+                    Toast.makeText(this, "Picture pasted from clipboard", Toast.LENGTH_SHORT).show()
+                }
+            }
+            remaining
         }
         btnRemoveAttachment.setOnClickListener { clearPendingAttachment() }
 
@@ -302,6 +337,8 @@ class MainActivity : AppCompatActivity() {
     private fun clearPendingAttachment() {
         pendingDocument = null
         attachmentBar.visibility = View.GONE
+        ivAttachmentThumb.setImageDrawable(null)
+        ivAttachmentThumb.visibility = View.GONE
         tvAttachmentName.text = ""
     }
 
@@ -325,6 +362,29 @@ class MainActivity : AppCompatActivity() {
                 pendingSaveAsFile = saved
                 Toast.makeText(this@MainActivity, "Saved ${saved.name} (${saved.displayLocation})", Toast.LENGTH_SHORT).show()
                 saveAsLauncher.launch(saved.name)
+            }
+        }
+    }
+
+    private fun saveMessageAsPdf(msg: ChatMessage) {
+        val app = application as NovaApplication
+        Toast.makeText(this, "Building PDF...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val res = app.pdfGenerator.generatePdfBytes(
+                title = "Nova Mobile Report",
+                bodyText = msg.content,
+                localImagePaths = emptyList(),
+                webPhotos = msg.photos
+            )
+            if (res.isSuccess) {
+                val saved = withContext(Dispatchers.IO) {
+                    app.fileStorageManager.saveBinaryFile("nova_reply_${msg.timestamp % 100000}.pdf", res.getOrThrow())
+                }
+                pendingSaveAsFile = saved
+                Toast.makeText(this@MainActivity, "PDF ready: ${saved.name} (${saved.displayLocation})", Toast.LENGTH_LONG).show()
+                app.fileStorageManager.openFile(saved)
+            } else {
+                Toast.makeText(this@MainActivity, "PDF error: ${res.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
