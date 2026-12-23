@@ -137,13 +137,15 @@ class DocumentReader(private val context: Context) {
                     return Result.failure(IllegalStateException("Password-protected PDFs cannot be opened."))
                 }
                 pageCount = doc.numberOfPages
-                val pagesToRead = minOf(pageCount, MAX_PDF_PAGES)
-                val stripper = PDFTextStripper().apply {
-                    startPage = 1
-                    endPage = pagesToRead
-                    sortByPosition = true
+                if (pageCount > 0) {
+                    val pagesToRead = minOf(pageCount, MAX_PDF_PAGES)
+                    val stripper = PDFTextStripper().apply {
+                        startPage = 1
+                        endPage = pagesToRead
+                        sortByPosition = true
+                    }
+                    extracted = stripper.getText(doc).orEmpty().trim()
                 }
-                extracted = stripper.getText(doc).orEmpty().trim()
                 if (pageCount > MAX_PDF_PAGES || extracted.length > MAX_EXTRACTED_CHARS) {
                     truncated = true
                 }

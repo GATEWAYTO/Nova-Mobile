@@ -16,6 +16,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.app.AlertDialog
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -240,11 +241,18 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         findViewById<LinearLayout>(R.id.btnClearChat).setOnClickListener {
-            app.dbHelper.clearChatHistory()
-            chatAdapter.clear()
-            app.ttsManager.stopSpeaking()
-            updateMemoryLine()
-            Toast.makeText(this, "Chat history cleared", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this)
+                .setTitle("Clear Chat Memory?")
+                .setMessage("This will permanently erase all saved messages in your continuous Nova memory.")
+                .setPositiveButton("Clear All") { _, _ ->
+                    app.dbHelper.clearChatHistory()
+                    chatAdapter.clear()
+                    app.ttsManager.stopSpeaking()
+                    updateMemoryLine()
+                    Toast.makeText(this, "Chat history cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
         findViewById<LinearLayout>(R.id.chipQuickMode).setOnClickListener {
             prefs.quickAnswerMode = !prefs.quickAnswerMode; refreshModeChips()

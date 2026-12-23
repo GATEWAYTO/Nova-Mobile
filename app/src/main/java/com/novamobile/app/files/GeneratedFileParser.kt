@@ -179,6 +179,24 @@ object GeneratedFileParser {
             results.add(PendingGeneratedFile(uniqueName, body + "\n", mimeTypeForFile(uniqueName)))
         }
 
+        // Handle unclosed fenced code block (common when a 0.5B local model hits max tokens mid-script)
+        if (results.isEmpty() && aiText.contains("```")) {
+            val openIdx = aiText.indexOf("```")
+            val nlIdx = aiText.indexOf('\n', openIdx + 3)
+            if (nlIdx != -1) {
+                val infoLine = aiText.substring(openIdx + 3, nlIdx).trim()
+                val body = aiText.substring(nlIdx + 1).trimEnd()
+                if (body.isNotBlank() && (userWantsFile || body.length >= 28)) {
+                    val parsedInfo = parseFenceInfo(infoLine)
+                    val langHint = parsedInfo.second
+                    val ext = LANG_TO_EXT[langHint] ?: userRequestedName?.substringAfterLast('.', "txt")?.lowercase(Locale.ROOT) ?: "txt"
+                    val rawName = parsedInfo.first ?: userRequestedName ?: defaultNameForExt(ext)
+                    val cleanName = sanitizeFileName(rawName, ext)
+                    results.add(PendingGeneratedFile(cleanName, body + "\n", mimeTypeForFile(cleanName)))
+                }
+            }
+        }
+
         // If user explicitly asked for a .txt/.md/code file with NO code fence, wrap the answer text
         if (results.isEmpty() && userWantsFile && aiText.isNotBlank()) {
             val targetName = userRequestedName ?: inferDefaultNameFromQuery(userQuery)

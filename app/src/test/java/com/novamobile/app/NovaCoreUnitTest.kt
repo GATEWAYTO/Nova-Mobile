@@ -127,17 +127,23 @@ class NovaCoreUnitTest {
         val reply = "Here is your script:\n```python:calc.py\nprint(2 + 2)\n```"
         val files = GeneratedFileParser.extractFiles(reply, "give me calc.py")
         assertEquals(1, files.size)
-        assertEquals("calc.py", files[0].name)
+        assertEquals("calc.py", files[0].fileName)
         assertTrue(files[0].content.contains("print(2 + 2)"))
 
         val replyNoLabel = "```python\ndef add(a, b):\n    return a + b\n```"
         val inferred = GeneratedFileParser.extractFiles(replyNoLabel, "create math_utils.py")
         assertEquals(1, inferred.size)
-        assertEquals("math_utils.py", inferred[0].name)
+        assertEquals("math_utils.py", inferred[0].fileName)
+
+        val unclosedLocal = "Here is code:\n```python\nprint(1 + 1)"
+        val recovered = GeneratedFileParser.extractFiles(unclosedLocal, "generate calculator.py")
+        assertEquals(1, recovered.size)
+        assertEquals("calculator.py", recovered[0].fileName)
+        assertTrue(recovered[0].content.contains("print(1 + 1)"))
 
         val plainTxt = GeneratedFileParser.extractFiles("Hello world notes", "save notes.txt file")
         assertEquals(1, plainTxt.size)
-        assertEquals("notes.txt", plainTxt[0].name)
+        assertEquals("notes.txt", plainTxt[0].fileName)
 
         assertEquals("evil.py", GeneratedFileParser.sanitizeFileName("../../evil.py"))
         assertTrue(GeneratedFileParser.isChatExportCommand("export chat"))
