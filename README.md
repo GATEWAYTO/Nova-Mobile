@@ -1,7 +1,7 @@
-# Nova Mobile v1.0.6 (Translucent Glass Cockpit HUD — 100% Standalone)
+# Nova Mobile v1.0.7 (Glass Cockpit HUD — File Gen, PDF/TXT Upload, Copy & Export)
 
-- **Phone-Sized Glass Cockpit UI:** Pure `#000000` AMOLED background with chamfered translucent ice-cyan glass bezels (`CockpitGlassDrawable`), top centered live clock/date bezel (`TextClock`), holographic concentric iris reticle orb (`NovaOrbView`) framed by corner L-brackets, compact operational side cards (no CPU/RAM telemetry), single continuous SQLite memory chat, and a bottom circular glass icon dock.
-- **Translucent Frosted Wake-Word Popup:** Chamfered dark ocean-glass floating overlay with Android 12+ cross-window frosted blur (`FLAG_BLUR_BEHIND` when supported) showing only AI thinking/live status, explanation pictures, and scrollable answer captions — zero CPU/RAM data.
-- **100% Standalone Local 0.5B Engine:** Built-in `libnova_llama.so` (JNI) with chunked prompt decoding, code-safe repetition breaker, and R8 ProGuard callback safety.
-- **Strict Wake Word:** `OpenNova` only (via offline Vosk).
-- **Circle-to-Search Screen Vision:** Say *"Open Nova, tell me what is this"* (Android 11+ Accessibility screenshot + Gemini 3.5 Flash-Lite / Groq / OpenRouter Vision failover).
+- **File Generation (`.py`, `.txt`, `.html`, `.json`, `.csv`, `.md`, `.kt`, etc.):** Ask Nova for any script or text file (e.g., *"give me calc.py"* or *"create notes.txt"*), or tap **`.TXT`** on any reply. Downloadable glass file cards appear directly under answers with **OPEN**, **SHARE**, and **SAVE** (`CreateDocument` picker). On Android 10+, files also save automatically to `Downloads/NovaMobile/`.
+- **Upload & Explain `.txt`, `.py`, code, and `.pdf`:** Tap the paperclip icon beside the message box to upload text/code files or PDFs. Offline PDF text extraction uses `com.tom-roush:pdfbox-android:2.0.27.0` (initialized lazily to stay light on 2 GB RAM), with Gemini inline `application/pdf` fallback for scanned PDFs.
+- **Copy Message & Export Full Chat:** Selectable text on all bubbles plus one-tap **COPY** buttons, **Export Full Chat (.txt)** and **Save Chat Copy to Downloads & Share** in Settings, or say/type *"export chat"*.
+- **Phone-Sized Translucent Glass Cockpit UI:** Pure `#000000` AMOLED background, chamfered ice-cyan bezels, centered live clock bezel, concentric iris reticle orb, bottom circular icon dock, and translucent/blurred wake-word popup (no CPU/RAM telemetry).
+- **100% Standalone Local 0.5B Engine:** Built-in `libnova_llama.so` (`arm64-v8a` JNI) with chunked prompt decoding, ProGuard rules for JNI & PdfBox-Android, strict `OpenNova` wake word, SQLite continuous memory recall, and Circle-to-Search screen vision.

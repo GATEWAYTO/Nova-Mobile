@@ -11,6 +11,8 @@ import com.novamobile.app.ai.CloudAiClient
 import com.novamobile.app.ai.LocalLlamaEngine
 import com.novamobile.app.automation.PhoneAutomationEngine
 import com.novamobile.app.data.NovaDatabaseHelper
+import com.novamobile.app.files.DocumentReader
+import com.novamobile.app.files.FileStorageManager
 import com.novamobile.app.keys.ApiKeyStore
 import com.novamobile.app.visual.WebPhotoFetcher
 import com.novamobile.app.voice.NovaTtsManager
@@ -22,6 +24,8 @@ class NovaApplication : Application(), ImageLoaderFactory {
     lateinit var cloudClient: CloudAiClient; private set
     lateinit var automationEngine: PhoneAutomationEngine; private set
     lateinit var photoFetcher: WebPhotoFetcher; private set
+    lateinit var fileStorageManager: FileStorageManager; private set
+    lateinit var documentReader: DocumentReader; private set
     lateinit var orchestrator: AiOrchestrator; private set
     lateinit var ttsManager: NovaTtsManager; private set
 
@@ -33,7 +37,12 @@ class NovaApplication : Application(), ImageLoaderFactory {
         cloudClient = CloudAiClient(apiKeyStore)
         automationEngine = PhoneAutomationEngine(this, dbHelper)
         photoFetcher = WebPhotoFetcher(this)
-        orchestrator = AiOrchestrator(this, dbHelper, localEngine, cloudClient, apiKeyStore, automationEngine, photoFetcher)
+        fileStorageManager = FileStorageManager(this)
+        documentReader = DocumentReader(this)
+        orchestrator = AiOrchestrator(
+            this, dbHelper, localEngine, cloudClient,
+            apiKeyStore, automationEngine, photoFetcher, fileStorageManager
+        )
         ttsManager = NovaTtsManager(this)
     }
 

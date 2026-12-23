@@ -84,6 +84,57 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         Result.failure(IllegalStateException(detail))
     }
 
+    suspend fun analyzePdfDocument(
+        base64Pdf: String,
+        fileName: String,
+        userQuestion: String,
+        maxTokens: Int = 1024
+    ): Result<AiResponse> = withContext(Dispatchers.IO) {
+        val prompt = "Read this attached PDF document ($fileName) and answer the user's request clearly, matching the user's language (English, Hindi, or Hinglish). Request: $userQuestion"
+        val errors = mutableListOf<String>()
+
+        for (key in keyStore.getKeysInRotationOrder(ApiProvider.GEMINI)) {
+            val res = callGeminiInlineDoc(key, "application/pdf", base64Pdf, prompt, maxTokens)
+            if (res.isSuccess) {
+                val clean = TextSanitizer.sanitizeFinalText(res.getOrThrow())
+                if (!TextSanitizer.isCorrupted(clean)) {
+                    return@withContext Result.success(AiResponse(clean, "PDF (Gemini)"))
+                }
+            } else {
+                errors.add("Gemini: ${res.exceptionOrNull()?.message}")
+                keyStore.markKeyFailedAndRotate(ApiProvider.GEMINI)
+            }
+        }
+        val detail = if (errors.isEmpty()) {
+            "This PDF looks scanned/image-only. Import a Gemini API key in Settings to analyze scanned PDFs."
+        } else {
+            errors.take(3).joinToString(" | ")
+        }
+        Result.failure(IllegalStateException(detail))
+    }
+
+    private fun callGeminiInlineDoc(apiKey: String, mimeType: String, base64Data: String, prompt: String, maxTokens: Int): Result<String> {
+        return try {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
+            val parts = JSONArray()
+                .put(JSONObject().put("inlineData", JSONObject().put("mimeType", mimeType).put("data", base64Data)))
+                .put(JSONObject().put("text", prompt))
+            val payload = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+            val req = Request.Builder().url(url).post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
+                if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
+                val text = JSONObject(bodyStr).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+                if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun testAllImportedKeys(): String = withContext(Dispatchers.IO) {
         val report = StringBuilder()
         var total = 0

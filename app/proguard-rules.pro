@@ -17,3 +17,12 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Keep PdfBox-Android & BouncyCastle intact in minified Release builds
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.spongycastle.**
+-dontwarn com.gemalto.**
+-dontnote sun.java2d.cmm.kcms.KcmsServiceProvider

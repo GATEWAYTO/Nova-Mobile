@@ -5,16 +5,34 @@
     android:gravity="end"
     android:orientation="vertical"
     android:paddingVertical="4dp"
-    android:paddingStart="48dp"
+    android:paddingStart="42dp"
     android:paddingEnd="2dp">
 
-    <TextView
-        android:id="@+id/tvUserMessage"
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_bubble_user"
+        android:orientation="vertical"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="9dp"
-        android:textColor="@color/text_primary"
-        android:textSize="14sp" />
+        android:paddingVertical="8dp">
+
+        <TextView
+            android:id="@+id/tvUserMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_primary"
+            android:textIsSelectable="true"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/btnCopyUser"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="3dp"
+            android:fontFamily="monospace"
+            android:text="COPY"
+            android:textColor="@color/text_muted"
+            android:textSize="8sp" />
+    </LinearLayout>
 </LinearLayout>

@@ -7,6 +7,10 @@ import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.HistoryMemoryRecall
 import com.novamobile.app.data.NovaDatabaseHelper
 import com.novamobile.app.data.PrefsManager
+import com.novamobile.app.files.AttachedDocument
+import com.novamobile.app.files.FileStorageManager
+import com.novamobile.app.files.GeneratedFile
+import com.novamobile.app.files.GeneratedFileParser
 import com.novamobile.app.keys.ApiKeyStore
 import com.novamobile.app.visual.ScreenExplainDetector
 import com.novamobile.app.visual.VisualExplainerDetector
@@ -16,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class AiOrchestrator(
     private val context: Context,
@@ -24,52 +29,120 @@ class AiOrchestrator(
     val cloudClient: CloudAiClient,
     private val keyStore: ApiKeyStore,
     private val automationEngine: PhoneAutomationEngine,
-    private val photoFetcher: WebPhotoFetcher
+    private val photoFetcher: WebPhotoFetcher,
+    private val fileStorage: FileStorageManager
 ) {
     private val prefs = PrefsManager(context)
 
     suspend fun handleUserQuery(
         userQuery: String,
         history: List<ChatMessage>,
+        attachedDoc: AttachedDocument? = null,
         onBeforeScreenshot: (() -> Unit)? = null,
         onStatusUpdate: ((String) -> Unit)? = null,
         onPartialUpdate: (String) -> Unit
     ): AiResponse = coroutineScope {
-        if (ScreenExplainDetector.isScreenQuery(userQuery)) {
+        // 0a. Quick command to export full chat history as a .txt file
+        if (attachedDoc == null && GeneratedFileParser.isChatExportCommand(userQuery)) {
+            val saved = withContext(Dispatchers.IO) {
+                val allMsgs = dbHelper.getAllMessagesForExport()
+                val text = GeneratedFileParser.formatChatExport(allMsgs)
+                fileStorage.saveGeneratedFile(fileStorage.createTimestampedExportName(), text)
+            }
+            return@coroutineScope AiResponse(
+                text = "Exported your full chat history (${saved.readableSize()}) to ${saved.displayLocation}/${saved.name}.",
+                providerLabel = "Chat Export",
+                files = listOf(saved)
+            )
+        }
+
+        // 0b. Circle-to-Search style screen analysis (only when no document is attached)
+        if (attachedDoc == null && ScreenExplainDetector.isScreenQuery(userQuery)) {
             return@coroutineScope captureAndExplainScreen(userQuery, onBeforeScreenshot, onStatusUpdate)
         }
 
-        val autoReply = automationEngine.tryHandleCommand(userQuery)
-        if (autoReply != null) {
-            return@coroutineScope AiResponse(text = autoReply, providerLabel = "Offline Utility")
+        // 1. Offline phone utilities (only when no document is attached)
+        if (attachedDoc == null) {
+            val autoReply = automationEngine.tryHandleCommand(userQuery)
+            if (autoReply != null) {
+                return@coroutineScope AiResponse(text = autoReply, providerLabel = "Offline Utility")
+            }
         }
 
-        val needsVisuals = prefs.visualModeForced || VisualExplainerDetector.shouldFetchVisuals(userQuery)
-        val visualDeferred = if (needsVisuals) {
+        // 1b. Scanned/image-only PDF handling via Gemini inlineData (application/pdf)
+        if (attachedDoc != null && attachedDoc.isScannedPdf && attachedDoc.base64Pdf != null) {
+            onStatusUpdate?.invoke("Reading scanned PDF...")
+            val pdfRes = cloudClient.analyzePdfDocument(
+                base64Pdf = attachedDoc.base64Pdf,
+                fileName = attachedDoc.fileName,
+                userQuestion = userQuery,
+                maxTokens = if (prefs.quickAnswerMode) 512 else 1280
+            )
+            val finalRes = pdfRes.getOrElse { err ->
+                AiResponse(
+                    text = "Could not explain scanned PDF: ${err.message}",
+                    providerLabel = "PDF Fallback",
+                    isCorrupted = true
+                )
+            }
+            return@coroutineScope attachGeneratedFilesIfAny(finalRes, userQuery)
+        }
+
+        val wantsFile = GeneratedFileParser.wantsFileGeneration(userQuery)
+        val shouldFetchWebPhotos = prefs.visualModeForced ||
+            (attachedDoc == null && !wantsFile && VisualExplainerDetector.shouldFetchVisuals(userQuery))
+
+        val visualDeferred = if (shouldFetchWebPhotos) {
             val topic = VisualExplainerDetector.extractTopic(userQuery)
             if (topic.isNotBlank()) async(Dispatchers.IO) { photoFetcher.fetchPhotosForTopic(topic) } else null
         } else null
 
-        // Pull continuous recent history + keyword-matched relevant memories from the entire SQLite chat log
+        // Continuous recent history + keyword-matched memory recall across entire SQLite chat log
         val effectiveHistory = if (history.isNotEmpty()) history else dbHelper.getRecentMessages(12)
         val recentWindowIds = effectiveHistory.takeLast(10).map { it.id }.toSet()
-        val recalledMemories = dbHelper.searchRelevantHistory(userQuery, recentWindowIds, limit = 4)
+        val recalledMemories = if (attachedDoc == null) {
+            dbHelper.searchRelevantHistory(userQuery, recentWindowIds, limit = 4)
+        } else emptyList()
         val memoryBlock = HistoryMemoryRecall.formatMemoryBlock(recalledMemories, maxCharsPerMsg = 160)
 
-        val systemPrompt = buildSystemPrompt(prefs.quickAnswerMode) + memoryBlock
-        val maxTokens = if (prefs.quickAnswerMode) 256 else 512
+        val fileInstruction = if (wantsFile) {
+            val reqName = GeneratedFileParser.extractRequestedFilename(userQuery)
+            val hint = if (reqName != null) "Use ```lang:$reqName as the fenced code block header." else "Wrap the complete file contents in a fenced code block with filename (e.g. ```python:script.py or ```txt:notes.txt)."
+            "\n\nFILE GENERATION: The user wants a downloadable file. $hint Include the complete runnable content without omitting parts."
+        } else ""
+
+        val systemPrompt = buildSystemPrompt(prefs.quickAnswerMode && attachedDoc == null && !wantsFile) +
+            memoryBlock + fileInstruction
+
+        // Build effective query including uploaded TXT/PY/PDF extracted content safely sized per backend
+        val cloudUserMsg = if (attachedDoc != null) buildDocPrompt(attachedDoc, userQuery, 15_000) else userQuery
+        val localCharCap = if (prefs.extendedContext2048) 5_000 else 2_200
+        val localUserMsg = if (attachedDoc != null) buildDocPrompt(attachedDoc, userQuery, localCharCap) else userQuery
+
+        val cloudMaxTokens = when {
+            wantsFile -> 1536
+            attachedDoc != null -> 900
+            prefs.quickAnswerMode -> 256
+            else -> 512
+        }
+        val localMaxTokens = when {
+            wantsFile -> 512
+            attachedDoc != null -> 384
+            prefs.quickAnswerMode -> 256
+            else -> 512
+        }
 
         val aiRes = if (prefs.cloudFirst && keyStore.hasAnyCloudKey()) {
-            val cloud = cloudClient.generateWithFailover(systemPrompt, effectiveHistory, userQuery, maxTokens)
+            val cloud = cloudClient.generateWithFailover(systemPrompt, effectiveHistory, cloudUserMsg, cloudMaxTokens)
             if (cloud.isSuccess) cloud.getOrThrow()
-            else localEngine.generate(systemPrompt, effectiveHistory, userQuery, onPartialUpdate).getOrElse {
+            else localEngine.generate(systemPrompt, effectiveHistory, localUserMsg, onPartialUpdate, localMaxTokens).getOrElse {
                 AiResponse(text = buildOfflineHint(it.message), providerLabel = "Fallback", isCorrupted = true)
             }
         } else {
-            val local = localEngine.generate(systemPrompt, effectiveHistory, userQuery, onPartialUpdate)
+            val local = localEngine.generate(systemPrompt, effectiveHistory, localUserMsg, onPartialUpdate, localMaxTokens)
             if (local.isSuccess) local.getOrThrow()
             else if (keyStore.hasAnyCloudKey()) {
-                cloudClient.generateWithFailover(systemPrompt, effectiveHistory, userQuery, maxTokens).getOrElse {
+                cloudClient.generateWithFailover(systemPrompt, effectiveHistory, cloudUserMsg, cloudMaxTokens).getOrElse {
                     AiResponse(text = buildOfflineHint(it.message), providerLabel = "Fallback", isCorrupted = true)
                 }
             } else {
@@ -78,7 +151,31 @@ class AiOrchestrator(
         }
 
         val photos: List<VisualPhoto> = try { visualDeferred?.await() ?: emptyList() } catch (_: Exception) { emptyList() }
-        aiRes.copy(photos = photos)
+        attachGeneratedFilesIfAny(aiRes.copy(photos = photos), userQuery)
+    }
+
+    private suspend fun attachGeneratedFilesIfAny(res: AiResponse, userQuery: String): AiResponse {
+        if (res.isCorrupted || res.text.isBlank()) return res
+        val pending = GeneratedFileParser.extractFiles(res.text, userQuery, forceSaveAsFile = false)
+        if (pending.isEmpty()) return res
+
+        val savedFiles: List<GeneratedFile> = withContext(Dispatchers.IO) {
+            pending.map { item -> fileStorage.saveGeneratedFile(item.fileName, item.content) }
+        }
+        return res.copy(files = savedFiles)
+    }
+
+    private fun buildDocPrompt(doc: AttachedDocument, userQuestion: String, charCap: Int): String {
+        val body = doc.extractedText.take(charCap)
+        val note = if (doc.truncated || doc.extractedText.length > charCap) {
+            "\n[Note: Document preview trimmed to $charCap chars to fit memory limits.]"
+        } else ""
+        return """Uploaded file: ${doc.fileName} (${doc.pageInfo})
+--- FILE CONTENT ---
+$body
+--- END FILE CONTENT ---$note
+
+User request: $userQuestion"""
     }
 
     private suspend fun captureAndExplainScreen(

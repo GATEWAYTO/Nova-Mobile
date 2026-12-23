@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.novamobile.app.files.GeneratedFile
 import com.novamobile.app.visual.VisualPhoto
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,6 +15,7 @@ data class ChatMessage(
     val content: String,
     val sourceLabel: String = "NOVA",
     val photos: List<VisualPhoto> = emptyList(),
+    val files: List<GeneratedFile> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
     val isCorrupted: Boolean = false
 )
@@ -25,7 +27,7 @@ data class OfflineNote(
 )
 
 class NovaDatabaseHelper(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "nova_mobile.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "nova_mobile.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -36,6 +38,7 @@ class NovaDatabaseHelper(context: Context) :
                 content TEXT NOT NULL,
                 source_label TEXT NOT NULL,
                 photos_json TEXT NOT NULL,
+                files_json TEXT NOT NULL DEFAULT '[]',
                 timestamp INTEGER NOT NULL
             )
             """.trimIndent()
@@ -51,7 +54,15 @@ class NovaDatabaseHelper(context: Context) :
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            try {
+                db.execSQL("ALTER TABLE chat_messages ADD COLUMN files_json TEXT NOT NULL DEFAULT '[]'")
+            } catch (_: Exception) {
+                // Column may already exist on migrated builds
+            }
+        }
+    }
 
     fun insertMessage(msg: ChatMessage): Long {
         if (msg.isCorrupted || msg.content.isBlank()) return -1L
@@ -60,6 +71,7 @@ class NovaDatabaseHelper(context: Context) :
             put("content", msg.content)
             put("source_label", msg.sourceLabel)
             put("photos_json", serializePhotos(msg.photos))
+            put("files_json", serializeFiles(msg.files))
             put("timestamp", msg.timestamp)
         }
         return writableDatabase.insert("chat_messages", null, cv)
@@ -68,7 +80,7 @@ class NovaDatabaseHelper(context: Context) :
     fun getRecentMessages(limit: Int = 30): List<ChatMessage> {
         val list = mutableListOf<ChatMessage>()
         val cursor = readableDatabase.rawQuery(
-            "SELECT id, role, content, source_label, photos_json, timestamp FROM chat_messages ORDER BY id DESC LIMIT ?",
+            "SELECT id, role, content, source_label, photos_json, files_json, timestamp FROM chat_messages ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString())
         )
         cursor.use {
@@ -80,12 +92,17 @@ class NovaDatabaseHelper(context: Context) :
                         content = it.getString(2),
                         sourceLabel = it.getString(3),
                         photos = deserializePhotos(it.getString(4)),
-                        timestamp = it.getLong(5)
+                        files = deserializeFiles(it.getString(5)),
+                        timestamp = it.getLong(6)
                     )
                 )
             }
         }
         return list.reversed()
+    }
+
+    fun getAllMessagesForExport(maxLimit: Int = 5000): List<ChatMessage> {
+        return getRecentMessages(maxLimit)
     }
 
     fun searchRelevantHistory(query: String, excludeIds: Set<Long>, limit: Int = 4): List<ChatMessage> {
@@ -144,7 +161,8 @@ class NovaDatabaseHelper(context: Context) :
         return arr.toString()
     }
 
-    private fun deserializePhotos(json: String): List<VisualPhoto> {
+    private fun deserializePhotos(json: String?): List<VisualPhoto> {
+        if (json.isNullOrBlank()) return emptyList()
         val result = mutableListOf<VisualPhoto>()
         try {
             val arr = JSONArray(json)
@@ -157,6 +175,44 @@ class NovaDatabaseHelper(context: Context) :
                         title = obj.optString("title"),
                         caption = obj.optString("caption"),
                         sourceUrl = obj.optString("sourceUrl")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return result
+    }
+
+    private fun serializeFiles(files: List<GeneratedFile>): String {
+        val arr = JSONArray()
+        for (f in files) {
+            arr.put(
+                JSONObject().apply {
+                    put("name", f.name)
+                    put("localPath", f.localPath)
+                    put("mimeType", f.mimeType)
+                    put("displayLocation", f.displayLocation)
+                    put("sizeBytes", f.sizeBytes)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun deserializeFiles(json: String?): List<GeneratedFile> {
+        if (json.isNullOrBlank()) return emptyList()
+        val result = mutableListOf<GeneratedFile>()
+        try {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                result.add(
+                    GeneratedFile(
+                        name = obj.optString("name"),
+                        localPath = obj.optString("localPath"),
+                        mimeType = obj.optString("mimeType", "text/plain"),
+                        displayLocation = obj.optString("displayLocation", "App Files/generated"),
+                        sizeBytes = obj.optLong("sizeBytes", 0L)
                     )
                 )
             }

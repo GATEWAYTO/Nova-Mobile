@@ -4,6 +4,7 @@ import com.novamobile.app.ai.RepetitionLoopBreaker
 import com.novamobile.app.ai.Utf8StreamDecoder
 import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.HistoryMemoryRecall
+import com.novamobile.app.files.GeneratedFileParser
 import com.novamobile.app.keys.ApiKeyParser
 import com.novamobile.app.keys.ApiProvider
 import com.novamobile.app.visual.ScreenExplainDetector
@@ -119,5 +120,39 @@ class NovaCoreUnitTest {
         assertEquals(2, recalled.size)
         assertEquals(1L, recalled[0].id)
         assertEquals(3L, recalled[1].id)
+    }
+
+    @Test
+    fun generatedFileParser_extractsCodeFilesAndSanitizesNames() {
+        val reply = "Here is your script:
+```python:calc.py
+print(2 + 2)
+```"
+        val files = GeneratedFileParser.extractFiles(reply, "give me calc.py")
+        assertEquals(1, files.size)
+        assertEquals("calc.py", files[0].name)
+        assertTrue(files[0].content.contains("print(2 + 2)"))
+
+        val replyNoLabel = "```python
+def add(a, b):
+    return a + b
+```"
+        val inferred = GeneratedFileParser.extractFiles(replyNoLabel, "create math_utils.py")
+        assertEquals(1, inferred.size)
+        assertEquals("math_utils.py", inferred[0].name)
+
+        val plainTxt = GeneratedFileParser.extractFiles("Hello world notes", "save notes.txt file")
+        assertEquals(1, plainTxt.size)
+        assertEquals("notes.txt", plainTxt[0].name)
+
+        assertEquals("evil.py", GeneratedFileParser.sanitizeFileName("../../evil.py"))
+        assertTrue(GeneratedFileParser.isChatExportCommand("export chat"))
+        assertTrue(GeneratedFileParser.wantsFileGeneration("create a notes.txt file"))
+
+        val exported = GeneratedFileParser.formatChatExport(
+            listOf(ChatMessage(id = 1, role = "user", content = "नमस्ते 🚀", timestamp = 1000L))
+        )
+        assertTrue(exported.contains("नमस्ते 🚀"))
+        assertTrue(exported.contains("USER"))
     }
 }

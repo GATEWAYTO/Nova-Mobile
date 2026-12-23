@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:background="@drawable/bg_chip_on"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="8dp">
+
+    <TextView
+        android:id="@+id/tvFileExtBadge"
+        android:layout_width="38dp"
+        android:layout_height="30dp"
+        android:background="@drawable/bg_chip_off"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:text="PY"
+        android:textColor="@color/nova_cyan_bright"
+        android:textSize="9sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginHorizontal="8dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvFileName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="middle"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="script.py"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvFileMeta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="1.2 KB • Downloads/NovaMobile"
+            android:textColor="@color/text_secondary"
+            android:textSize="9sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/btnFileOpen"
+        android:layout_width="wrap_content"
+        android:layout_height="26dp"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/bg_chip_off"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:paddingHorizontal="7dp"
+        android:text="OPEN"
+        android:textColor="@color/nova_cyan_bright"
+        android:textSize="9sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/btnFileShare"
+        android:layout_width="wrap_content"
+        android:layout_height="26dp"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/bg_chip_off"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:paddingHorizontal="7dp"
+        android:text="SHARE"
+        android:textColor="@color/text_primary"
+        android:textSize="9sp" />
+
+    <TextView
+        android:id="@+id/btnFileSaveAs"
+        android:layout_width="wrap_content"
+        android:layout_height="26dp"
+        android:background="@drawable/bg_chip_off"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:paddingHorizontal="7dp"
+        android:text="SAVE"
+        android:textColor="@color/nova_emerald"
+        android:textSize="9sp" />
+</LinearLayout>

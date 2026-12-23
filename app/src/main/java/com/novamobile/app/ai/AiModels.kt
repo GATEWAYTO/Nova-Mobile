@@ -1,5 +1,6 @@
 package com.novamobile.app.ai
 
+import com.novamobile.app.files.GeneratedFile
 import com.novamobile.app.visual.VisualPhoto
 
 data class LlamaSafetyConfig(
@@ -27,5 +28,6 @@ data class AiResponse(
     val text: String,
     val providerLabel: String,
     val photos: List<VisualPhoto> = emptyList(),
+    val files: List<GeneratedFile> = emptyList(),
     val isCorrupted: Boolean = false
 )

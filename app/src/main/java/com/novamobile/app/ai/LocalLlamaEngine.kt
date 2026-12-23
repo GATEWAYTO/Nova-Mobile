@@ -84,9 +84,11 @@ class LocalLlamaEngine(private val context: Context) {
         systemPrompt: String,
         history: List<ChatMessage>,
         userMessage: String,
-        onPartialUpdate: (String) -> Unit
+        onPartialUpdate: (String) -> Unit,
+        maxTokensOverride: Int? = null
     ): Result<AiResponse> = withContext(Dispatchers.IO) {
-        val cfg = buildSafetyConfig()
+        val baseCfg = buildSafetyConfig()
+        val cfg = if (maxTokensOverride != null) baseCfg.copy(maxTokens = maxTokensOverride.coerceIn(128, 768)) else baseCfg
 
         // 1. Standalone on-device JNI llama.cpp
         val ggufPath = prefs.installedGgufPath ?: modelManager.getDefaultModelFile().absolutePath

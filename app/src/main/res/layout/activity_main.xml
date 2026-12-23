@@ -288,6 +288,41 @@
             android:clipToPadding="false"
             android:paddingVertical="2dp" />
 
+        <!-- UPLOADED FILE ATTACHMENT BAR (TXT, PDF, PY, CODE) -->
+        <LinearLayout
+            android:id="@+id/attachmentBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_chip_on"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvAttachmentName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="[PDF] document.pdf"
+                android:textColor="@color/nova_cyan_bright"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnRemoveAttachment"
+                android:layout_width="24dp"
+                android:layout_height="22dp"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+        </LinearLayout>
+
         <!-- DOCKED COMMAND CONSOLE -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -295,6 +330,18 @@
             android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btnAttach"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_glass_circle_off"
+                android:contentDescription="Upload TXT, PDF, or code file"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_hud_attach"
+                android:tint="@color/nova_cyan_bright" />
 
             <EditText
                 android:id="@+id/etPrompt"

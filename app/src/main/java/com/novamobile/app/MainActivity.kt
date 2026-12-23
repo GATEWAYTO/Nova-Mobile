@@ -1,11 +1,15 @@
 package com.novamobile.app
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
@@ -13,6 +17,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -20,6 +25,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.PrefsManager
+import com.novamobile.app.files.AttachedDocument
+import com.novamobile.app.files.GeneratedFile
+import com.novamobile.app.files.GeneratedFileParser
 import com.novamobile.app.ui.ChatAdapter
 import com.novamobile.app.ui.CockpitGlassDrawable
 import com.novamobile.app.ui.NovaOrbView
@@ -50,6 +58,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var novaOrb: NovaOrbView
     private lateinit var rvChat: RecyclerView
     private lateinit var etPrompt: EditText
+    private lateinit var attachmentBar: LinearLayout
+    private lateinit var tvAttachmentName: TextView
+    private lateinit var btnRemoveAttachment: TextView
 
     private lateinit var ivDockQuick: ImageView
     private lateinit var tvDockQuick: TextView
@@ -61,6 +72,49 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDockWake: TextView
 
     private var queryJob: Job? = null
+    private var pendingDocument: AttachedDocument? = null
+    private var pendingSaveAsFile: GeneratedFile? = null
+
+    private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val app = application as NovaApplication
+        tvOrbStatus.text = "READING FILE..."
+        lifecycleScope.launch {
+            val res = app.documentReader.readDocument(uri)
+            if (res.isSuccess) {
+                val doc = res.getOrThrow()
+                pendingDocument = doc
+                attachmentBar.visibility = View.VISIBLE
+                tvAttachmentName.text = doc.summaryChipText()
+                tvOrbStatus.text = "FILE READY // ASK A QUESTION OR TAP SEND"
+                if (doc.isScannedPdf && doc.base64Pdf == null) {
+                    Toast.makeText(this@MainActivity, "Scanned PDF exceeds 8 MB inline limit; try a smaller PDF.", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
+                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "Could not read file", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val saveAsLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
+        val file = pendingSaveAsFile ?: return@registerForActivityResult
+        pendingSaveAsFile = null
+        if (uri == null) return@registerForActivityResult
+        val app = application as NovaApplication
+        lifecycleScope.launch(Dispatchers.IO) {
+            val content = app.fileStorageManager.readFileText(file)
+            val result = if (content != null) app.fileStorageManager.writeTextToUri(uri, content)
+            else Result.failure(IllegalStateException("Source file missing"))
+            withContext(Dispatchers.Main) {
+                if (result.isSuccess) {
+                    Toast.makeText(this@MainActivity, "Saved ${file.name}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Save failed: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -98,6 +152,9 @@ class MainActivity : AppCompatActivity() {
         novaOrb = findViewById(R.id.novaOrb)
         rvChat = findViewById(R.id.rvChat)
         etPrompt = findViewById(R.id.etPrompt)
+        attachmentBar = findViewById(R.id.attachmentBar)
+        tvAttachmentName = findViewById(R.id.tvAttachmentName)
+        btnRemoveAttachment = findViewById(R.id.btnRemoveAttachment)
 
         ivDockQuick = findViewById(R.id.ivDockQuick)
         tvDockQuick = findViewById(R.id.tvDockQuick)
@@ -108,7 +165,18 @@ class MainActivity : AppCompatActivity() {
         ivDockWake = findViewById(R.id.ivDockWake)
         tvDockWake = findViewById(R.id.tvDockWake)
 
-        chatAdapter = ChatAdapter { openPhotoViewer(it) }
+        val app = application as NovaApplication
+        chatAdapter = ChatAdapter(
+            onPhotoClick = { openPhotoViewer(it) },
+            onCopyClick = { copyTextToClipboard(it) },
+            onSaveMessageClick = { msg -> saveMessageAsFile(msg) },
+            onFileOpen = { file -> app.fileStorageManager.openFile(file) },
+            onFileShare = { file -> app.fileStorageManager.shareFile(file) },
+            onFileSaveAs = { file ->
+                pendingSaveAsFile = file
+                saveAsLauncher.launch(file.name)
+            }
+        )
         rvChat.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         rvChat.adapter = chatAdapter
     }
@@ -119,66 +187,50 @@ class MainActivity : AppCompatActivity() {
             fillColor = Color.parseColor("#E602060C"),
             borderColor = Color.parseColor("#7338BDF8"),
             glowColor = Color.parseColor("#9BE7FF"),
-            chamferPx = 18f * d,
-            borderWidthPx = 1.2f * d,
-            drawLightBars = true,
-            drawCornerTicks = true
+            chamferPx = 18f * d, borderWidthPx = 1.2f * d,
+            drawLightBars = true, drawCornerTicks = true
         )
         findViewById<LinearLayout>(R.id.clockBezel).background = CockpitGlassDrawable(
             fillColor = Color.parseColor("#D9061626"),
             borderColor = Color.parseColor("#A838BDF8"),
             glowColor = Color.parseColor("#E0F7FF"),
-            chamferPx = 9f * d,
-            borderWidthPx = 1.1f * d,
-            drawLightBars = true,
-            drawCornerTicks = false
+            chamferPx = 9f * d, borderWidthPx = 1.1f * d,
+            drawLightBars = true, drawCornerTicks = false
         )
-        val sideCardDrawableLeft = CockpitGlassDrawable(
+        findViewById<LinearLayout>(R.id.cardLeftHud).background = CockpitGlassDrawable(
             fillColor = Color.parseColor("#B805101C"),
             borderColor = Color.parseColor("#5C38BDF8"),
             glowColor = Color.parseColor("#9BE7FF"),
-            chamferPx = 10f * d,
-            borderWidthPx = 1f * d,
-            drawLightBars = false,
-            drawCornerTicks = true
+            chamferPx = 10f * d, borderWidthPx = 1f * d,
+            drawLightBars = false, drawCornerTicks = true
         )
-        val sideCardDrawableRight = CockpitGlassDrawable(
+        findViewById<LinearLayout>(R.id.cardRightHud).background = CockpitGlassDrawable(
             fillColor = Color.parseColor("#B805101C"),
             borderColor = Color.parseColor("#5C38BDF8"),
             glowColor = Color.parseColor("#9BE7FF"),
-            chamferPx = 10f * d,
-            borderWidthPx = 1f * d,
-            drawLightBars = false,
-            drawCornerTicks = true
+            chamferPx = 10f * d, borderWidthPx = 1f * d,
+            drawLightBars = false, drawCornerTicks = true
         )
-        findViewById<LinearLayout>(R.id.cardLeftHud).background = sideCardDrawableLeft
-        findViewById<LinearLayout>(R.id.cardRightHud).background = sideCardDrawableRight
         findViewById<LinearLayout>(R.id.bottomIconDock).background = CockpitGlassDrawable(
             fillColor = Color.parseColor("#CC040E18"),
             borderColor = Color.parseColor("#6638BDF8"),
             glowColor = Color.parseColor("#9BE7FF"),
-            chamferPx = 12f * d,
-            borderWidthPx = 1f * d,
-            drawLightBars = true,
-            drawCornerTicks = false
+            chamferPx = 12f * d, borderWidthPx = 1f * d,
+            drawLightBars = true, drawCornerTicks = false
         )
         pillTopLeft.background = CockpitGlassDrawable(
             fillColor = Color.parseColor("#B305101B"),
             borderColor = Color.parseColor("#4D38BDF8"),
             glowColor = Color.parseColor("#38BDF8"),
-            chamferPx = 7f * d,
-            borderWidthPx = 1f * d,
-            drawLightBars = false,
-            drawCornerTicks = false
+            chamferPx = 7f * d, borderWidthPx = 1f * d,
+            drawLightBars = false, drawCornerTicks = false
         )
         pillTopRight.background = CockpitGlassDrawable(
             fillColor = Color.parseColor("#B305101B"),
             borderColor = Color.parseColor("#4D38BDF8"),
             glowColor = Color.parseColor("#38BDF8"),
-            chamferPx = 7f * d,
-            borderWidthPx = 1f * d,
-            drawLightBars = false,
-            drawCornerTicks = false
+            chamferPx = 7f * d, borderWidthPx = 1f * d,
+            drawLightBars = false, drawCornerTicks = false
         )
     }
 
@@ -195,43 +247,76 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Chat history cleared", Toast.LENGTH_SHORT).show()
         }
         findViewById<LinearLayout>(R.id.chipQuickMode).setOnClickListener {
-            prefs.quickAnswerMode = !prefs.quickAnswerMode
-            refreshModeChips()
+            prefs.quickAnswerMode = !prefs.quickAnswerMode; refreshModeChips()
         }
         findViewById<LinearLayout>(R.id.chipVisualMode).setOnClickListener {
-            prefs.visualModeForced = !prefs.visualModeForced
-            refreshModeChips()
+            prefs.visualModeForced = !prefs.visualModeForced; refreshModeChips()
         }
         findViewById<LinearLayout>(R.id.chipCloudFirst).setOnClickListener {
-            prefs.cloudFirst = !prefs.cloudFirst
-            refreshModeChips()
+            prefs.cloudFirst = !prefs.cloudFirst; refreshModeChips()
         }
         pillTopRight.setOnClickListener {
-            prefs.cloudFirst = !prefs.cloudFirst
-            refreshModeChips()
+            prefs.cloudFirst = !prefs.cloudFirst; refreshModeChips()
         }
         findViewById<LinearLayout>(R.id.chipWakeService).setOnClickListener { toggleWakeWordService() }
         pillTopLeft.setOnClickListener { toggleWakeWordService() }
         novaOrb.setOnClickListener { app.ttsManager.stopSpeaking(); startVoiceCapture() }
         findViewById<LinearLayout>(R.id.btnMic).setOnClickListener {
-            app.ttsManager.stopSpeaking()
-            startVoiceCapture()
+            app.ttsManager.stopSpeaking(); startVoiceCapture()
         }
-        findViewById<ImageButton>(R.id.btnSend).setOnClickListener {
-            val text = etPrompt.text.toString().trim()
-            if (text.isNotEmpty()) { etPrompt.setText(""); submitPrompt(text) }
+        findViewById<ImageButton>(R.id.btnAttach).setOnClickListener {
+            documentPicker.launch(arrayOf("application/pdf", "text/*", "*/*"))
         }
+        btnRemoveAttachment.setOnClickListener { clearPendingAttachment() }
+
+        findViewById<ImageButton>(R.id.btnSend).setOnClickListener { handleSendAction() }
         etPrompt.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND) {
-                val text = etPrompt.text.toString().trim()
-                if (text.isNotEmpty()) { etPrompt.setText(""); submitPrompt(text) }
-                true
-            } else false
+            if (actionId == EditorInfo.IME_ACTION_SEND) { handleSendAction(); true } else false
         }
         app.ttsManager.setSpeakingListener { speaking ->
             runOnUiThread {
                 novaOrb.setOrbState(if (speaking) NovaOrbView.OrbState.SPEAKING else NovaOrbView.OrbState.IDLE)
                 tvOrbStatus.text = if (speaking) "TRANSMITTING // SPEAKING" else "STANDBY // SAY OPENNOVA OR TAP ORB"
+            }
+        }
+    }
+
+    private fun handleSendAction() {
+        val raw = etPrompt.text.toString().trim()
+        val doc = pendingDocument
+        if (raw.isEmpty() && doc == null) return
+        val promptToSend = if (raw.isNotEmpty()) raw else "Explain this file clearly with key points."
+        etPrompt.setText("")
+        clearPendingAttachment()
+        submitPrompt(promptToSend, doc)
+    }
+
+    private fun clearPendingAttachment() {
+        pendingDocument = null
+        attachmentBar.visibility = View.GONE
+        tvAttachmentName.text = ""
+    }
+
+    private fun copyTextToClipboard(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("Nova Message", text))
+        Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveMessageAsFile(msg: ChatMessage) {
+        val app = application as NovaApplication
+        lifecycleScope.launch(Dispatchers.IO) {
+            val extracted = GeneratedFileParser.extractFiles(msg.content, "", forceSaveAsFile = false)
+            val saved = if (extracted.isNotEmpty()) {
+                val first = extracted.first()
+                app.fileStorageManager.saveGeneratedFile(first.fileName, first.content)
+            } else {
+                app.fileStorageManager.saveGeneratedFile("nova_reply_${msg.timestamp % 100000}.txt", msg.content + "\n")
+            }
+            withContext(Dispatchers.Main) {
+                pendingSaveAsFile = saved
+                Toast.makeText(this@MainActivity, "Saved ${saved.name} (${saved.displayLocation})", Toast.LENGTH_SHORT).show()
+                saveAsLauncher.launch(saved.name)
             }
         }
     }
@@ -253,16 +338,13 @@ class MainActivity : AppCompatActivity() {
         val app = application as NovaApplication
         lifecycleScope.launch(Dispatchers.IO) {
             val totalCount = app.dbHelper.getTotalMessageCount()
-            withContext(Dispatchers.Main) {
-                tvMemoryCount.text = "MEM: $totalCount"
-            }
+            withContext(Dispatchers.Main) { tvMemoryCount.text = "MEM: $totalCount" }
         }
     }
 
     private fun startVoiceCapture() {
         if (!PermissionManager.hasMicPermission(this)) {
-            startActivity(Intent(this, SetupWizardActivity::class.java))
-            return
+            startActivity(Intent(this, SetupWizardActivity::class.java)); return
         }
         val app = application as NovaApplication
         app.ttsManager.playWakeChime()
@@ -276,22 +358,24 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun submitPrompt(query: String) {
+    private fun submitPrompt(query: String, attachedDoc: AttachedDocument? = null) {
         val app = application as NovaApplication
         queryJob?.cancel()
-        val userMsg = ChatMessage(role = "user", content = query)
+        val displayUserText = if (attachedDoc != null) "${attachedDoc.summaryChipText()}\n$query" else query
+        val userMsg = ChatMessage(role = "user", content = displayUserText)
         val historySnapshot = chatAdapter.getHistorySnapshot()
         chatAdapter.addMessage(userMsg)
         val placeholderIdx = chatAdapter.addMessage(ChatMessage(role = "assistant", content = "Thinking...", sourceLabel = "// NOVA"))
         rvChat.scrollToPosition(placeholderIdx)
         novaOrb.setOrbState(NovaOrbView.OrbState.THINKING)
-        tvOrbStatus.text = "PROCESSING // AI THINKING..."
+        tvOrbStatus.text = if (attachedDoc != null) "ANALYZING FILE..." else "PROCESSING // AI THINKING..."
 
         queryJob = lifecycleScope.launch {
             withContext(Dispatchers.IO) { app.dbHelper.insertMessage(userMsg) }
             val response = app.orchestrator.handleUserQuery(
                 userQuery = query,
                 history = historySnapshot,
+                attachedDoc = attachedDoc,
                 onStatusUpdate = { status -> runOnUiThread { tvOrbStatus.text = status.uppercase() } },
                 onPartialUpdate = { partial ->
                     runOnUiThread {
@@ -307,6 +391,7 @@ class MainActivity : AppCompatActivity() {
                 content = response.text,
                 sourceLabel = "// ${response.providerLabel.uppercase()}",
                 photos = response.photos,
+                files = response.files,
                 isCorrupted = response.isCorrupted
             )
             chatAdapter.updateMessageAt(placeholderIdx, finalMsg)
@@ -317,7 +402,11 @@ class MainActivity : AppCompatActivity() {
             }
             novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
             tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
-            if (prefs.speakReplies && response.text.isNotBlank()) app.ttsManager.speak(response.text)
+            if (prefs.speakReplies && response.text.isNotBlank() && response.files.isEmpty()) {
+                app.ttsManager.speak(response.text)
+            } else if (prefs.speakReplies && response.files.isNotEmpty()) {
+                app.ttsManager.speak("File ready: ${response.files.joinToString(", ") { it.name }}")
+            }
         }
     }
 
@@ -329,8 +418,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             if (VoskModelDownloader(this).findInstalledModelDir() == null) {
                 Toast.makeText(this, "Install an offline Vosk model in Setup Wizard first.", Toast.LENGTH_LONG).show()
-                startActivity(Intent(this, SetupWizardActivity::class.java))
-                return
+                startActivity(Intent(this, SetupWizardActivity::class.java)); return
             }
             ContextCompat.startForegroundService(this, Intent(this, NovaWakeWordService::class.java).setAction(NovaWakeWordService.ACTION_START))
             prefs.wakeWordServiceEnabled = true
