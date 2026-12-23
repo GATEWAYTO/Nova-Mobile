@@ -49,6 +49,7 @@ class RepetitionLoopBreaker {
     fun currentText(): String = buffer.toString()
 
     companion object {
-        private val CHAR_REPEAT_REGEX = Regex("""([^\s])\1{7,}""")
+        // Only catch runaway letter/digit loops (e.g. AAAAAAAAAA); allow code/markdown dividers like -------- or ========
+        private val CHAR_REPEAT_REGEX = Regex("""([\p{L}\p{N}])\1{9,}""")
     }
 }

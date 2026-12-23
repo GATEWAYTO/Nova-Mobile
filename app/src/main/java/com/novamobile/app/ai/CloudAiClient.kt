@@ -91,7 +91,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
             val keys = keyStore.getKeys(provider)
             for ((idx, key) in keys.withIndex()) {
                 total++
-                val masked = if (key.length > 10) "${key.take(6)}...${key.takeLast(4)}" else "***"
+                val masked = if (key.length > 10) "${key.take(6)}...${key.takeLast(10)}" else "***"
                 val res = callSingleProvider(provider, key, "Reply with OK.", emptyList(), "Ping", 16)
                 val status = if (res.isSuccess) "OK" else "FAIL (${res.exceptionOrNull()?.message?.take(42)})"
                 report.append("${provider.displayName} #${idx + 1} ($masked): $status\n")
@@ -118,7 +118,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
     private fun callGemini(apiKey: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
         val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
         val contents = JSONArray()
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+        history.filter { !it.isCorrupted }.takeLast(10).forEach { msg ->
             contents.put(JSONObject().put("role", if (msg.role == "assistant") "model" else "user")
                 .put("parts", JSONArray().put(JSONObject().put("text", msg.content.take(500)))))
         }
@@ -184,7 +184,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
 
     private fun callOpenAiCompatible(url: String, apiKey: String, model: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+        history.filter { !it.isCorrupted }.takeLast(10).forEach { msg ->
             messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
         }
         messages.put(JSONObject().put("role", "user").put("content", userMessage))
@@ -203,7 +203,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
 
     private fun callAnthropic(apiKey: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
         val messages = JSONArray()
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+        history.filter { !it.isCorrupted }.takeLast(10).forEach { msg ->
             messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
         }
         messages.put(JSONObject().put("role", "user").put("content", userMessage))
@@ -223,7 +223,7 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         val accountId = keyStore.cloudflareAccountId ?: return Result.failure(IllegalStateException("Missing Cloudflare Account ID"))
         val url = "https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run/@cf/meta/llama-3.1-8b-instruct"
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+        history.filter { !it.isCorrupted }.takeLast(10).forEach { msg ->
             messages.put(JSONObject().put("role", msg.role).put("content", msg.content.take(500)))
         }
         messages.put(JSONObject().put("role", "user").put("content", userMessage))

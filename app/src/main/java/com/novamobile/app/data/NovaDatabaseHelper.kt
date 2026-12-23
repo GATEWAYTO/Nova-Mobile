@@ -88,6 +88,18 @@ class NovaDatabaseHelper(context: Context) :
         return list.reversed()
     }
 
+    fun searchRelevantHistory(query: String, excludeIds: Set<Long>, limit: Int = 4): List<ChatMessage> {
+        val candidates = getRecentMessages(500)
+        return HistoryMemoryRecall.rankRelevantMessages(query, candidates, excludeIds, limit)
+    }
+
+    fun getTotalMessageCount(): Int {
+        val cursor = readableDatabase.rawQuery("SELECT COUNT(*) FROM chat_messages", null)
+        cursor.use {
+            return if (it.moveToFirst()) it.getInt(0) else 0
+        }
+    }
+
     fun clearChatHistory() {
         writableDatabase.delete("chat_messages", null, null)
     }

@@ -33,7 +33,7 @@ class NovaApplication : Application(), ImageLoaderFactory {
         cloudClient = CloudAiClient(apiKeyStore)
         automationEngine = PhoneAutomationEngine(this, dbHelper)
         photoFetcher = WebPhotoFetcher(this)
-        orchestrator = AiOrchestrator(this, localEngine, cloudClient, apiKeyStore, automationEngine, photoFetcher)
+        orchestrator = AiOrchestrator(this, dbHelper, localEngine, cloudClient, apiKeyStore, automationEngine, photoFetcher)
         ttsManager = NovaTtsManager(this)
     }
 

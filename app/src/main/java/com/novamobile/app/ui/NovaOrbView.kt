@@ -22,11 +22,16 @@ class NovaOrbView @JvmOverloads constructor(
     private var phase: Float = 0f
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f }
 
     private val ticker = object : Runnable {
         override fun run() {
-            phase += when (state) { OrbState.IDLE -> 0.05f; OrbState.LISTENING -> 0.14f; OrbState.THINKING -> 0.20f; OrbState.SPEAKING -> 0.16f }
+            phase += when (state) {
+                OrbState.IDLE -> 0.04f
+                OrbState.LISTENING -> 0.13f
+                OrbState.THINKING -> 0.18f
+                OrbState.SPEAKING -> 0.14f
+            }
             invalidate()
             postDelayed(this, 36L)
         }
@@ -39,24 +44,27 @@ class NovaOrbView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val cx = width / 2f; val cy = height / 2f; val maxR = min(cx, cy) * 0.92f
+        val cx = width / 2f; val cy = height / 2f; val maxR = min(cx, cy) * 0.90f
         if (maxR <= 0f) return
         val pulse = sin(phase.toDouble()).toFloat() * 0.5f + 0.5f
-        val ampBoost = if (state == OrbState.LISTENING || state == OrbState.SPEAKING) amplitude * 0.18f else 0f
+        val ampBoost = if (state == OrbState.LISTENING || state == OrbState.SPEAKING) amplitude * 0.16f else 0f
         val primaryColor = when (state) {
-            OrbState.IDLE -> Color.parseColor("#00E5FF")
-            OrbState.LISTENING -> Color.parseColor("#00E676")
-            OrbState.THINKING -> Color.parseColor("#7C4DFF")
-            OrbState.SPEAKING -> Color.parseColor("#00B0FF")
+            OrbState.IDLE -> Color.parseColor("#D4D4D4")
+            OrbState.LISTENING -> Color.parseColor("#4ADE80")
+            OrbState.THINKING -> Color.parseColor("#93C5FD")
+            OrbState.SPEAKING -> Color.parseColor("#FFFFFF")
         }
-        val glowRadius = maxR * (0.72f + pulse * 0.14f + ampBoost).coerceAtMost(1.0f)
-        glowPaint.shader = RadialGradient(cx, cy, glowRadius,
-            intArrayOf(primaryColor, Color.argb(95, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor)), Color.TRANSPARENT),
-            floatArrayOf(0.0f, 0.52f, 1.0f), Shader.TileMode.CLAMP)
+        val glowRadius = maxR * (0.68f + pulse * 0.12f + ampBoost).coerceAtMost(1.0f)
+        glowPaint.shader = RadialGradient(
+            cx, cy, glowRadius,
+            intArrayOf(primaryColor, Color.argb(70, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor)), Color.TRANSPARENT),
+            floatArrayOf(0.0f, 0.50f, 1.0f),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawCircle(cx, cy, glowRadius, glowPaint)
-        ringPaint.color = Color.argb(140, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor))
-        canvas.drawCircle(cx, cy, maxR * (0.58f + pulse * 0.08f + ampBoost * 0.5f), ringPaint)
+        ringPaint.color = Color.argb(120, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor))
+        canvas.drawCircle(cx, cy, maxR * (0.56f + pulse * 0.07f + ampBoost * 0.45f), ringPaint)
         corePaint.color = primaryColor
-        canvas.drawCircle(cx, cy, maxR * (0.34f + pulse * 0.05f + ampBoost * 0.4f), corePaint)
+        canvas.drawCircle(cx, cy, maxR * (0.32f + pulse * 0.04f + ampBoost * 0.35f), corePaint)
     }
 }

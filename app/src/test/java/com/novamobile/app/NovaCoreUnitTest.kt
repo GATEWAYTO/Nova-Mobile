@@ -2,6 +2,8 @@ package com.novamobile.app
 
 import com.novamobile.app.ai.RepetitionLoopBreaker
 import com.novamobile.app.ai.Utf8StreamDecoder
+import com.novamobile.app.data.ChatMessage
+import com.novamobile.app.data.HistoryMemoryRecall
 import com.novamobile.app.keys.ApiKeyParser
 import com.novamobile.app.keys.ApiProvider
 import com.novamobile.app.visual.ScreenExplainDetector
@@ -98,5 +100,24 @@ class NovaCoreUnitTest {
         assertFalse(ScreenExplainDetector.isScreenQuery("explain how a jet engine works"))
         assertTrue(VisualExplainerDetector.shouldFetchVisuals("Explain how a jet engine works"))
         assertEquals("jet engine", VisualExplainerDetector.extractTopic("Explain how a jet engine works"))
+    }
+
+    @Test
+    fun historyMemoryRecall_findsRelevantOlderMessages() {
+        val older = listOf(
+            ChatMessage(id = 1, role = "user", content = "My Arduino drone uses an MPU6050 sensor", timestamp = 100L),
+            ChatMessage(id = 2, role = "user", content = "What is the capital of France?", timestamp = 200L),
+            ChatMessage(id = 3, role = "assistant", content = "Your Arduino drone PID loop can read MPU6050 gyro values.", timestamp = 300L),
+            ChatMessage(id = 4, role = "user", content = "Tell me a joke", timestamp = 400L)
+        )
+        val recalled = HistoryMemoryRecall.rankRelevantMessages(
+            query = "How do I calibrate the MPU6050 on my drone?",
+            allOlderMessages = older,
+            excludeIds = setOf(4L),
+            limit = 2
+        )
+        assertEquals(2, recalled.size)
+        assertEquals(1L, recalled[0].id)
+        assertEquals(3L, recalled[1].id)
     }
 }

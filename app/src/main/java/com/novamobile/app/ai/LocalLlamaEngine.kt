@@ -176,9 +176,14 @@ class LocalLlamaEngine(private val context: Context) {
             val candidateText = finalCheck.cleanText.ifBlank { rawReturned }
             val finalText = TextSanitizer.sanitizeFinalText(candidateText)
             val isBad = corrupted || finalCheck.corrupted || TextSanitizer.isCorrupted(finalText)
+            val displayText = when {
+                finalText.isNotBlank() -> finalText
+                corrupted -> "I stopped a noisy local output. Please ask again."
+                else -> "Local model returned an empty reply. Tap Clear to reset chat context and try again."
+            }
             Result.success(
                 AiResponse(
-                    text = if (finalText.isBlank()) "I stopped a noisy local output. Please ask again." else finalText,
+                    text = displayText,
                     providerLabel = "Local 0.5B (JNI)",
                     isCorrupted = isBad
                 )
@@ -317,7 +322,7 @@ class LocalLlamaEngine(private val context: Context) {
 
     private fun buildOpenAiMessages(systemPrompt: String, history: List<ChatMessage>, userMessage: String): JSONArray {
         val arr = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+        history.filter { !it.isCorrupted }.takeLast(6).forEach { msg ->
             arr.put(JSONObject().put("role", msg.role).put("content", msg.content.take(350)))
         }
         arr.put(JSONObject().put("role", "user").put("content", userMessage))
@@ -327,7 +332,7 @@ class LocalLlamaEngine(private val context: Context) {
     private fun formatQwenChatMlPrompt(systemPrompt: String, history: List<ChatMessage>, userMessage: String): String {
         val sb = StringBuilder()
         sb.append("<|im_start|>system\n").append(systemPrompt).append("<|im_end|>\n")
-        history.filter { !it.isCorrupted }.takeLast(4).forEach { msg ->
+        history.filter { !it.isCorrupted }.takeLast(6).forEach { msg ->
             sb.append("<|im_start|>").append(msg.role).append("\n").append(msg.content.take(350)).append("<|im_end|>\n")
         }
         sb.append("<|im_start|>user\n").append(userMessage).append("<|im_end|>\n<|im_start|>assistant\n")

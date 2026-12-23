@@ -4,6 +4,8 @@ import android.content.Context
 import com.novamobile.app.automation.NovaAccessibilityService
 import com.novamobile.app.automation.PhoneAutomationEngine
 import com.novamobile.app.data.ChatMessage
+import com.novamobile.app.data.HistoryMemoryRecall
+import com.novamobile.app.data.NovaDatabaseHelper
 import com.novamobile.app.data.PrefsManager
 import com.novamobile.app.keys.ApiKeyStore
 import com.novamobile.app.visual.ScreenExplainDetector
@@ -17,6 +19,7 @@ import kotlinx.coroutines.delay
 
 class AiOrchestrator(
     private val context: Context,
+    private val dbHelper: NovaDatabaseHelper,
     val localEngine: LocalLlamaEngine,
     val cloudClient: CloudAiClient,
     private val keyStore: ApiKeyStore,
@@ -47,20 +50,26 @@ class AiOrchestrator(
             if (topic.isNotBlank()) async(Dispatchers.IO) { photoFetcher.fetchPhotosForTopic(topic) } else null
         } else null
 
-        val systemPrompt = buildSystemPrompt(prefs.quickAnswerMode)
+        // Pull continuous recent history + keyword-matched relevant memories from the entire SQLite chat log
+        val effectiveHistory = if (history.isNotEmpty()) history else dbHelper.getRecentMessages(12)
+        val recentWindowIds = effectiveHistory.takeLast(10).map { it.id }.toSet()
+        val recalledMemories = dbHelper.searchRelevantHistory(userQuery, recentWindowIds, limit = 4)
+        val memoryBlock = HistoryMemoryRecall.formatMemoryBlock(recalledMemories, maxCharsPerMsg = 160)
+
+        val systemPrompt = buildSystemPrompt(prefs.quickAnswerMode) + memoryBlock
         val maxTokens = if (prefs.quickAnswerMode) 256 else 512
 
         val aiRes = if (prefs.cloudFirst && keyStore.hasAnyCloudKey()) {
-            val cloud = cloudClient.generateWithFailover(systemPrompt, history, userQuery, maxTokens)
+            val cloud = cloudClient.generateWithFailover(systemPrompt, effectiveHistory, userQuery, maxTokens)
             if (cloud.isSuccess) cloud.getOrThrow()
-            else localEngine.generate(systemPrompt, history, userQuery, onPartialUpdate).getOrElse {
+            else localEngine.generate(systemPrompt, effectiveHistory, userQuery, onPartialUpdate).getOrElse {
                 AiResponse(text = buildOfflineHint(it.message), providerLabel = "Fallback", isCorrupted = true)
             }
         } else {
-            val local = localEngine.generate(systemPrompt, history, userQuery, onPartialUpdate)
+            val local = localEngine.generate(systemPrompt, effectiveHistory, userQuery, onPartialUpdate)
             if (local.isSuccess) local.getOrThrow()
             else if (keyStore.hasAnyCloudKey()) {
-                cloudClient.generateWithFailover(systemPrompt, history, userQuery, maxTokens).getOrElse {
+                cloudClient.generateWithFailover(systemPrompt, effectiveHistory, userQuery, maxTokens).getOrElse {
                     AiResponse(text = buildOfflineHint(it.message), providerLabel = "Fallback", isCorrupted = true)
                 }
             } else {

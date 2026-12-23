@@ -55,13 +55,18 @@ class NovaWakeWordService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_STOP) {
-            prefs.wakeWordServiceEnabled = false; stopSelf(); return START_NOT_STICKY
+            prefs.wakeWordServiceEnabled = false
+            stopSelf()
+            return START_NOT_STICKY
         }
         val notification = buildNotification("Listening strictly for \"OpenNova\"")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else startForeground(NOTIF_ID, notification)
-        isRunning = true; prefs.wakeWordServiceEnabled = true
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+        isRunning = true
+        prefs.wakeWordServiceEnabled = true
         startWakeListening()
         return START_STICKY
     }
@@ -69,52 +74,88 @@ class NovaWakeWordService : LifecycleService() {
     private fun startWakeListening() {
         val modelDir = voskDownloader.findInstalledModelDir()
         if (modelDir == null) {
-            updateNotification("Install offline Vosk model in Setup Wizard to enable OpenNova wake word"); return
+            updateNotification("Install offline Vosk model in Setup Wizard to enable OpenNova wake word")
+            return
         }
         val app = application as NovaApplication
         voskEngine.start(lifecycleScope, modelDir, true, object : VoskWakeWordEngine.Listener {
             override fun onWakeWordDetected(inlineCommand: String) {
                 app.ttsManager.playWakeChime()
-                if (isMainUiForeground) sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, inlineCommand))
-                else overlay.show("OpenNova • Listening...", inlineCommand, orbState = NovaOrbView.OrbState.LISTENING)
+                if (isMainUiForeground) {
+                    sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, inlineCommand))
+                } else {
+                    overlay.updatePhotos(emptyList())
+                    overlay.show("Listening...", "", NovaOrbView.OrbState.LISTENING)
+                }
             }
+
             override fun onPartialCommand(partialText: String) {
-                if (!isMainUiForeground) overlay.show("OpenNova • Listening...", partialText, orbState = NovaOrbView.OrbState.LISTENING)
+                if (!isMainUiForeground) {
+                    overlay.show("Listening...", "", NovaOrbView.OrbState.LISTENING)
+                }
             }
+
             override fun onFinalCommand(commandText: String) {
-                if (isMainUiForeground) sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, commandText))
-                else handleBackgroundCommand(commandText)
+                if (isMainUiForeground) {
+                    sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, commandText))
+                } else {
+                    handleBackgroundCommand(commandText)
+                }
             }
+
             override fun onAudioAmplitude(level01: Float) {}
-            override fun onEngineError(message: String) { updateNotification("OpenNova listener paused: $message") }
+            override fun onEngineError(message: String) {
+                updateNotification("OpenNova listener paused: $message")
+            }
         })
     }
 
     private fun handleBackgroundCommand(commandText: String) {
         val app = application as NovaApplication
         if (!ScreenExplainDetector.isScreenQuery(commandText)) {
-            overlay.show("OpenNova • Thinking...", commandText, orbState = NovaOrbView.OrbState.THINKING)
+            overlay.updatePhotos(emptyList())
+            overlay.show("AI Thinking...", "", NovaOrbView.OrbState.THINKING)
         }
         lifecycleScope.launch(Dispatchers.IO) {
-            val history = app.dbHelper.getRecentMessages(6)
+            val history = app.dbHelper.getRecentMessages(10)
             app.dbHelper.insertMessage(ChatMessage(role = "user", content = commandText))
             val response = app.orchestrator.handleUserQuery(
-                userQuery = commandText, history = history,
+                userQuery = commandText,
+                history = history,
                 onBeforeScreenshot = { overlay.hide() },
-                onStatusUpdate = { status -> overlay.show("OpenNova • $status", commandText, orbState = NovaOrbView.OrbState.THINKING) },
-                onPartialUpdate = { partial -> overlay.show("OpenNova • Answering...", commandText, partial, NovaOrbView.OrbState.SPEAKING) }
+                onStatusUpdate = { status ->
+                    overlay.show(status, "", NovaOrbView.OrbState.THINKING)
+                },
+                onPartialUpdate = { partial ->
+                    overlay.show("Answering...", partial, NovaOrbView.OrbState.SPEAKING)
+                }
             )
             if (!response.isCorrupted) {
-                app.dbHelper.insertMessage(ChatMessage(role = "assistant", content = response.text, sourceLabel = response.providerLabel, photos = response.photos))
+                app.dbHelper.insertMessage(
+                    ChatMessage(
+                        role = "assistant",
+                        content = response.text,
+                        sourceLabel = response.providerLabel,
+                        photos = response.photos
+                    )
+                )
             }
-            overlay.show("OpenNova • ${response.providerLabel}", commandText, response.text, NovaOrbView.OrbState.SPEAKING)
+            overlay.show("Nova", response.text, NovaOrbView.OrbState.SPEAKING)
             overlay.updatePhotos(response.photos)
-            if (prefs.speakReplies) app.ttsManager.speak(response.text)
-            overlay.scheduleAutoHide(9000L)
+            if (prefs.speakReplies) {
+                app.ttsManager.speak(response.text)
+            }
+            val hideDelay = if (response.photos.isNotEmpty() || response.text.length > 140) 16000L else 11000L
+            overlay.scheduleAutoHide(hideDelay)
         }
     }
 
-    override fun onDestroy() { isRunning = false; voskEngine.stop(); overlay.hide(); super.onDestroy() }
+    override fun onDestroy() {
+        isRunning = false
+        voskEngine.stop()
+        overlay.hide()
+        super.onDestroy()
+    }
 
     private fun createNotificationChannel() {
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(

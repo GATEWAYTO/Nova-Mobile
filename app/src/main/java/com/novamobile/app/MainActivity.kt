@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadInitialChat() {
         val app = application as NovaApplication
         lifecycleScope.launch(Dispatchers.IO) {
-            val messages = app.dbHelper.getRecentMessages(25)
+            val messages = app.dbHelper.getRecentMessages(200)
             withContext(Dispatchers.Main) {
                 chatAdapter.setMessages(messages)
                 if (messages.isNotEmpty()) rvChat.scrollToPosition(messages.lastIndex)
@@ -216,6 +216,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         NovaWakeWordService.isMainUiForeground = true
         refreshModeChips()
+        if (queryJob?.isActive != true) {
+            loadInitialChat()
+        }
         ContextCompat.registerReceiver(this, wakeReceiver, IntentFilter(NovaWakeWordService.ACTION_WAKE_TRIGGERED), ContextCompat.RECEIVER_NOT_EXPORTED)
         statsJob?.cancel()
         statsJob = lifecycleScope.launch {

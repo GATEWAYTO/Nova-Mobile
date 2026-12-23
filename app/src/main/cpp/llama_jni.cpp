@@ -22,6 +22,8 @@ std::atomic<bool> g_stop_requested(false);
 #ifdef NOVA_HAS_LLAMA_CPP
 llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
+int32_t g_n_ctx = 1024;
+int32_t g_n_batch = 128;
 
 // SFINAE helpers so optional model_params fields compile cleanly across llama.cpp revisions
 template <typename T, typename = void>
@@ -90,8 +92,10 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeLoadModel(
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = static_cast<uint32_t>((nCtx > 2048) ? 2048 : (nCtx < 256 ? 256 : nCtx));
-    cparams.n_batch = static_cast<uint32_t>((nBatch > 256) ? 256 : (nBatch < 32 ? 32 : nBatch));
+    g_n_ctx = (nCtx > 2048) ? 2048 : (nCtx < 256 ? 256 : nCtx);
+    g_n_batch = (nBatch > 256) ? 256 : (nBatch < 32 ? 32 : nBatch);
+    cparams.n_ctx = static_cast<uint32_t>(g_n_ctx);
+    cparams.n_batch = static_cast<uint32_t>(g_n_batch);
     cparams.n_threads = (nThreads > 4) ? 4 : (nThreads < 1 ? 1 : nThreads);
     cparams.n_threads_batch = cparams.n_threads;
 
@@ -191,8 +195,24 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
     if (n_prompt <= 0) return env->NewStringUTF("");
     tokens.resize(static_cast<size_t>(n_prompt));
 
-    llama_batch batch = llama_batch_get_one(tokens.data(), n_prompt);
-    if (llama_decode(g_ctx, batch) != 0) return env->NewStringUTF("");
+    // Keep prompt within context window so generation always has room
+    const int32_t max_prompt_tokens = (g_n_ctx > 128) ? (g_n_ctx - 64) : 128;
+    if (n_prompt > max_prompt_tokens) {
+        tokens.erase(tokens.begin(), tokens.begin() + (n_prompt - max_prompt_tokens));
+        n_prompt = static_cast<int32_t>(tokens.size());
+    }
+
+    // Decode prompt in chunks of g_n_batch so prompts > 128 tokens NEVER fail llama_decode
+    const int32_t chunk_size = (g_n_batch > 0) ? g_n_batch : 128;
+    for (int32_t offset = 0; offset < n_prompt; offset += chunk_size) {
+        int32_t n_eval = n_prompt - offset;
+        if (n_eval > chunk_size) n_eval = chunk_size;
+        llama_batch batch = llama_batch_get_one(tokens.data() + offset, n_eval);
+        if (llama_decode(g_ctx, batch) != 0) {
+            LOGE("llama_decode failed during prompt chunk at offset=%d n_eval=%d", offset, n_eval);
+            return env->NewStringUTF("");
+        }
+    }
 
     std::string output;
     llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -214,7 +234,7 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
         if (llama_vocab_is_eog(vocab, tok)) break;
 
         char buf[256];
-        int32_t n = llama_token_to_piece(vocab, tok, buf, sizeof(buf), 0, true);
+        int32_t n = llama_token_to_piece(vocab, tok, buf, sizeof(buf), 0, false);
         if (n > 0) {
             output.append(buf, static_cast<size_t>(n));
             if (callback && onTokenMethod) {
