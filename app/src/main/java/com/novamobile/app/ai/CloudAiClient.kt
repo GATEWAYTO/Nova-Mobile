@@ -137,42 +137,50 @@ class CloudAiClient(private val keyStore: ApiKeyStore) {
         }
     }
 
-    private fun callGeminiVision(apiKey: String, prompt: String, base64Jpeg: String, maxTokens: Int): Result<String> = try {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
-        val parts = JSONArray()
-            .put(JSONObject().put("text", prompt))
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Jpeg)))
-        val payload = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
-        val req = Request.Builder().url(url).post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        client.newCall(req).execute().use { resp ->
-            val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
-            if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
-            val text = JSONObject(bodyStr).optJSONArray("candidates")?.optJSONObject(0)
-                ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
-            if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
+    private fun callGeminiVision(apiKey: String, prompt: String, base64Jpeg: String, maxTokens: Int): Result<String> {
+        return try {
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey"
+            val parts = JSONArray()
+                .put(JSONObject().put("text", prompt))
+                .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", base64Jpeg)))
+            val payload = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+            val req = Request.Builder().url(url).post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
+                if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
+                val text = JSONObject(bodyStr).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+                if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-    } catch (e: Exception) { Result.failure(e) }
+    }
 
-    private fun callOpenAiVision(url: String, apiKey: String, model: String, prompt: String, base64Jpeg: String, maxTokens: Int): Result<String> = try {
-        val contentArr = JSONArray()
-            .put(JSONObject().put("type", "text").put("text", prompt))
-            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Jpeg")))
-        val payload = JSONObject().put("model", model)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
-            .put("max_tokens", maxTokens)
-        val req = Request.Builder().url(url).header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://novamobile.local").header("X-Title", "Nova Mobile")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        client.newCall(req).execute().use { resp ->
-            val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
-            if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
-            val text = JSONObject(bodyStr).optJSONArray("choices")?.optJSONObject(0)
-                ?.optJSONObject("message")?.optString("content").orEmpty()
-            if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
+    private fun callOpenAiVision(url: String, apiKey: String, model: String, prompt: String, base64Jpeg: String, maxTokens: Int): Result<String> {
+        return try {
+            val contentArr = JSONArray()
+                .put(JSONObject().put("type", "text").put("text", prompt))
+                .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Jpeg")))
+            val payload = JSONObject().put("model", model)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
+                .put("max_tokens", maxTokens)
+            val req = Request.Builder().url(url).header("Authorization", "Bearer $apiKey")
+                .header("HTTP-Referer", "https://novamobile.local").header("X-Title", "Nova Mobile")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.bytes()?.toString(StandardCharsets.UTF_8).orEmpty()
+                if (!resp.isSuccessful) return Result.failure(IllegalStateException("HTTP ${resp.code}"))
+                val text = JSONObject(bodyStr).optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.optString("content").orEmpty()
+                if (text.isNotBlank()) Result.success(text) else Result.failure(IllegalStateException("Empty reply"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-    } catch (e: Exception) { Result.failure(e) }
+    }
 
     private fun callOpenAiCompatible(url: String, apiKey: String, model: String, systemPrompt: String, history: List<ChatMessage>, userMessage: String, maxTokens: Int): Result<String> {
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt))

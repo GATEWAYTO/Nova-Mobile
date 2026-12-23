@@ -73,13 +73,17 @@ class PhoneAutomationEngine(private val context: Context, private val db: NovaDa
         return null
     }
 
-    private fun setFlashlight(enable: Boolean): String = try {
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val camId = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-            ?: return "No camera flash hardware found."
-        cm.setTorchMode(camId, enable)
-        if (enable) "Flashlight turned ON." else "Flashlight turned OFF."
-    } catch (e: Exception) { "Could not toggle flashlight: ${e.message}" }
+    private fun setFlashlight(enable: Boolean): String {
+        return try {
+            val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val camId = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                ?: return "No camera flash hardware found."
+            cm.setTorchMode(camId, enable)
+            if (enable) "Flashlight turned ON." else "Flashlight turned OFF."
+        } catch (e: Exception) {
+            "Could not toggle flashlight: ${e.message}"
+        }
+    }
 
     @Suppress("DEPRECATION")
     private fun handleWifi(enable: Boolean): String = try {

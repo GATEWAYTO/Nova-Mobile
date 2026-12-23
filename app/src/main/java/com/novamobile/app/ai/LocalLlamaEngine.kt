@@ -185,91 +185,99 @@ class LocalLlamaEngine(private val context: Context) {
     private fun generateViaLlamaServer(
         endpoint: String, cfg: LlamaSafetyConfig, systemPrompt: String,
         history: List<ChatMessage>, userMessage: String, onPartialUpdate: (String) -> Unit
-    ): Result<AiResponse> = try {
-        val bodyJson = JSONObject().apply {
-            put("model", "qwen2.5-0.5b")
-            put("messages", buildOpenAiMessages(systemPrompt, history, userMessage))
-            put("stream", true)
-            put("max_tokens", cfg.maxTokens)
-            put("repeat_penalty", cfg.repeatPenalty.toDouble())
-            put("frequency_penalty", cfg.frequencyPenalty.toDouble())
-            put("presence_penalty", cfg.presencePenalty.toDouble())
-            put("top_p", cfg.topP.toDouble())
-            put("temperature", 0.65)
-        }
-        val req = Request.Builder().url("$endpoint/v1/chat/completions")
-            .header("Accept", "text/event-stream; charset=utf-8")
-            .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return Result.failure(IllegalStateException("llama-server HTTP ${resp.code}"))
-            val stream = resp.body?.byteStream() ?: return Result.failure(IllegalStateException("Empty stream"))
-            val reader = BufferedInputStream(stream).bufferedReader(StandardCharsets.UTF_8)
-            val loopBreaker = RepetitionLoopBreaker()
-            var corrupted = false
-            var line: String? = reader.readLine()
-            while (line != null) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("data:")) {
-                    val payload = trimmed.removePrefix("data:").trim()
-                    if (payload == "[DONE]") break
-                    val delta = extractSseDelta(payload)
-                    if (delta.isNotEmpty()) {
-                        val check = loopBreaker.appendAndCheck(delta)
-                        onPartialUpdate(check.cleanText)
-                        if (check.shouldStop) { corrupted = check.corrupted; break }
-                    }
-                }
-                line = reader.readLine()
+    ): Result<AiResponse> {
+        return try {
+            val bodyJson = JSONObject().apply {
+                put("model", "qwen2.5-0.5b")
+                put("messages", buildOpenAiMessages(systemPrompt, history, userMessage))
+                put("stream", true)
+                put("max_tokens", cfg.maxTokens)
+                put("repeat_penalty", cfg.repeatPenalty.toDouble())
+                put("frequency_penalty", cfg.frequencyPenalty.toDouble())
+                put("presence_penalty", cfg.presencePenalty.toDouble())
+                put("top_p", cfg.topP.toDouble())
+                put("temperature", 0.65)
             }
-            val finalText = TextSanitizer.sanitizeFinalText(loopBreaker.currentText())
-            Result.success(AiResponse(finalText.ifBlank { "Filtered noisy output." }, "Local 0.5B (llama-server)", isCorrupted = corrupted || TextSanitizer.isCorrupted(finalText)))
+            val req = Request.Builder().url("$endpoint/v1/chat/completions")
+                .header("Accept", "text/event-stream; charset=utf-8")
+                .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return Result.failure(IllegalStateException("llama-server HTTP ${resp.code}"))
+                val stream = resp.body?.byteStream() ?: return Result.failure(IllegalStateException("Empty stream"))
+                val reader = BufferedInputStream(stream).bufferedReader(StandardCharsets.UTF_8)
+                val loopBreaker = RepetitionLoopBreaker()
+                var corrupted = false
+                var line: String? = reader.readLine()
+                while (line != null) {
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("data:")) {
+                        val payload = trimmed.removePrefix("data:").trim()
+                        if (payload == "[DONE]") break
+                        val delta = extractSseDelta(payload)
+                        if (delta.isNotEmpty()) {
+                            val check = loopBreaker.appendAndCheck(delta)
+                            onPartialUpdate(check.cleanText)
+                            if (check.shouldStop) { corrupted = check.corrupted; break }
+                        }
+                    }
+                    line = reader.readLine()
+                }
+                val finalText = TextSanitizer.sanitizeFinalText(loopBreaker.currentText())
+                Result.success(AiResponse(finalText.ifBlank { "Filtered noisy output." }, "Local 0.5B (llama-server)", isCorrupted = corrupted || TextSanitizer.isCorrupted(finalText)))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-    } catch (e: Exception) { Result.failure(e) }
+    }
 
     private fun generateViaOllama(
         endpoint: String, cfg: LlamaSafetyConfig, systemPrompt: String,
         history: List<ChatMessage>, userMessage: String, onPartialUpdate: (String) -> Unit
-    ): Result<AiResponse> = try {
-        val options = JSONObject().apply {
-            put("num_ctx", cfg.nCtx); put("num_batch", cfg.nBatch); put("num_thread", cfg.nThreads)
-            put("use_mmap", cfg.useMmap); put("use_mlock", cfg.useMlock); put("num_predict", cfg.maxTokens)
-            put("repeat_penalty", cfg.repeatPenalty.toDouble()); put("frequency_penalty", cfg.frequencyPenalty.toDouble())
-            put("presence_penalty", cfg.presencePenalty.toDouble()); put("top_p", cfg.topP.toDouble()); put("temperature", 0.65)
-        }
-        val bodyJson = JSONObject().put("model", prefs.ollamaModelName)
-            .put("messages", buildOpenAiMessages(systemPrompt, history, userMessage))
-            .put("stream", true).put("keep_alive", "3m").put("options", options)
-
-        val req = Request.Builder().url("$endpoint/api/chat")
-            .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return Result.failure(IllegalStateException("Ollama HTTP ${resp.code}"))
-            val stream = resp.body?.byteStream() ?: return Result.failure(IllegalStateException("Empty stream"))
-            val reader = BufferedInputStream(stream).bufferedReader(StandardCharsets.UTF_8)
-            val loopBreaker = RepetitionLoopBreaker()
-            var corrupted = false
-            var line: String? = reader.readLine()
-            while (line != null) {
-                if (line.isNotBlank()) {
-                    try {
-                        val obj = JSONObject(line)
-                        val chunk = obj.optJSONObject("message")?.optString("content").orEmpty()
-                        if (chunk.isNotEmpty()) {
-                            val check = loopBreaker.appendAndCheck(chunk)
-                            onPartialUpdate(check.cleanText)
-                            if (check.shouldStop) { corrupted = check.corrupted; break }
-                        }
-                        if (obj.optBoolean("done", false)) break
-                    } catch (_: Exception) {}
-                }
-                line = reader.readLine()
+    ): Result<AiResponse> {
+        return try {
+            val options = JSONObject().apply {
+                put("num_ctx", cfg.nCtx); put("num_batch", cfg.nBatch); put("num_thread", cfg.nThreads)
+                put("use_mmap", cfg.useMmap); put("use_mlock", cfg.useMlock); put("num_predict", cfg.maxTokens)
+                put("repeat_penalty", cfg.repeatPenalty.toDouble()); put("frequency_penalty", cfg.frequencyPenalty.toDouble())
+                put("presence_penalty", cfg.presencePenalty.toDouble()); put("top_p", cfg.topP.toDouble()); put("temperature", 0.65)
             }
-            val finalText = TextSanitizer.sanitizeFinalText(loopBreaker.currentText())
-            Result.success(AiResponse(finalText.ifBlank { "Filtered noisy output." }, "Local 0.5B (Ollama)", isCorrupted = corrupted || TextSanitizer.isCorrupted(finalText)))
+            val bodyJson = JSONObject().put("model", prefs.ollamaModelName)
+                .put("messages", buildOpenAiMessages(systemPrompt, history, userMessage))
+                .put("stream", true).put("keep_alive", "3m").put("options", options)
+
+            val req = Request.Builder().url("$endpoint/api/chat")
+                .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return Result.failure(IllegalStateException("Ollama HTTP ${resp.code}"))
+                val stream = resp.body?.byteStream() ?: return Result.failure(IllegalStateException("Empty stream"))
+                val reader = BufferedInputStream(stream).bufferedReader(StandardCharsets.UTF_8)
+                val loopBreaker = RepetitionLoopBreaker()
+                var corrupted = false
+                var line: String? = reader.readLine()
+                while (line != null) {
+                    if (line.isNotBlank()) {
+                        try {
+                            val obj = JSONObject(line)
+                            val chunk = obj.optJSONObject("message")?.optString("content").orEmpty()
+                            if (chunk.isNotEmpty()) {
+                                val check = loopBreaker.appendAndCheck(chunk)
+                                onPartialUpdate(check.cleanText)
+                                if (check.shouldStop) { corrupted = check.corrupted; break }
+                            }
+                            if (obj.optBoolean("done", false)) break
+                        } catch (_: Exception) {}
+                    }
+                    line = reader.readLine()
+                }
+                val finalText = TextSanitizer.sanitizeFinalText(loopBreaker.currentText())
+                Result.success(AiResponse(finalText.ifBlank { "Filtered noisy output." }, "Local 0.5B (Ollama)", isCorrupted = corrupted || TextSanitizer.isCorrupted(finalText)))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
-    } catch (e: Exception) { Result.failure(e) }
+    }
 
     suspend fun runPingSelfTest(): String = withContext(Dispatchers.IO) {
         val result = generate("Reply with only OK.", emptyList(), "Ping") {}

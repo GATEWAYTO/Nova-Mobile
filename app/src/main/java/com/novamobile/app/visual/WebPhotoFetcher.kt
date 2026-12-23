@@ -48,41 +48,53 @@ class WebPhotoFetcher(private val context: Context) {
             results
         }
 
-    private fun isOnline(): Boolean = try {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-        val net = cm.activeNetwork ?: return false
-        cm.getNetworkCapabilities(net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-    } catch (_: Exception) { false }
-
-    private fun fetchWikipediaSummaryPhoto(topic: String): VisualPhoto? = try {
-        val slug = resolveWikipediaTitle(topic) ?: topic.trim().replace(' ', '_')
-        val encoded = URLEncoder.encode(slug, "UTF-8").replace("+", "%20")
-        val req = Request.Builder().url("https://en.wikipedia.org/api/rest_v1/page/summary/$encoded")
-            .header("User-Agent", USER_AGENT).header("Accept", "application/json").build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val obj = JSONObject(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null)
-            val thumb = obj.optJSONObject("thumbnail")?.optString("source").orEmpty()
-            if (thumb.isBlank()) return null
-            val orig = obj.optJSONObject("originalimage")?.optString("source").orEmpty()
-            val title = obj.optString("title", topic)
-            val extract = obj.optString("description", "").ifBlank { obj.optString("extract", "").take(140) }
-            val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page")
-                .orEmpty().ifBlank { "https://en.wikipedia.org/wiki/$encoded" }
-            VisualPhoto(thumb, orig.ifBlank { thumb }, title, extract, pageUrl)
+    private fun isOnline(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val net = cm.activeNetwork ?: return false
+            cm.getNetworkCapabilities(net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        } catch (_: Exception) {
+            false
         }
-    } catch (_: Exception) { null }
+    }
 
-    private fun resolveWikipediaTitle(topic: String): String? = try {
-        val q = URLEncoder.encode(topic, "UTF-8")
-        val req = Request.Builder().url("https://en.wikipedia.org/w/api.php?action=opensearch&search=$q&limit=1&namespace=0&format=json")
-            .header("User-Agent", USER_AGENT).build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val titles = JSONArray(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null).optJSONArray(1)
-            if (titles != null && titles.length() > 0) titles.optString(0).replace(' ', '_') else null
+    private fun fetchWikipediaSummaryPhoto(topic: String): VisualPhoto? {
+        return try {
+            val slug = resolveWikipediaTitle(topic) ?: topic.trim().replace(' ', '_')
+            val encoded = URLEncoder.encode(slug, "UTF-8").replace("+", "%20")
+            val req = Request.Builder().url("https://en.wikipedia.org/api/rest_v1/page/summary/$encoded")
+                .header("User-Agent", USER_AGENT).header("Accept", "application/json").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val obj = JSONObject(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null)
+                val thumb = obj.optJSONObject("thumbnail")?.optString("source").orEmpty()
+                if (thumb.isBlank()) return null
+                val orig = obj.optJSONObject("originalimage")?.optString("source").orEmpty()
+                val title = obj.optString("title", topic)
+                val extract = obj.optString("description", "").ifBlank { obj.optString("extract", "").take(140) }
+                val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page")
+                    .orEmpty().ifBlank { "https://en.wikipedia.org/wiki/$encoded" }
+                VisualPhoto(thumb, orig.ifBlank { thumb }, title, extract, pageUrl)
+            }
+        } catch (_: Exception) {
+            null
         }
-    } catch (_: Exception) { null }
+    }
+
+    private fun resolveWikipediaTitle(topic: String): String? {
+        return try {
+            val q = URLEncoder.encode(topic, "UTF-8")
+            val req = Request.Builder().url("https://en.wikipedia.org/w/api.php?action=opensearch&search=$q&limit=1&namespace=0&format=json")
+                .header("User-Agent", USER_AGENT).build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val titles = JSONArray(resp.body?.bytes()?.toString(StandardCharsets.UTF_8) ?: return null).optJSONArray(1)
+                if (titles != null && titles.length() > 0) titles.optString(0).replace(' ', '_') else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun fetchWikimediaCommonsPhotos(topic: String, limit: Int): List<VisualPhoto> {
         val list = mutableListOf<VisualPhoto>()

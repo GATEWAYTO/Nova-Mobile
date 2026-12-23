@@ -43,6 +43,16 @@ void apply_mem_flags(Params& p, bool useMmap, bool useMlock) {
         p.use_mlock = useMlock;
     }
 }
+
+template <typename Fn>
+llama_sampler* init_penalties_compat(Fn fn, int32_t nVocab, int32_t lastN, float rep, float freq, float pres) {
+    if constexpr (std::is_invocable_v<Fn, int32_t, int32_t, float, float, float>) {
+        return fn(nVocab, lastN, rep, freq, pres);
+    } else {
+        (void)nVocab;
+        return fn(lastN, rep, freq, pres);
+    }
+}
 #endif
 } // namespace
 
@@ -180,7 +190,8 @@ Java_com_novamobile_app_ai_LlamaJniBridge_nativeGenerate(
     llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(
             smpl,
-            llama_sampler_init_penalties(
+            init_penalties_compat(
+                    llama_sampler_init_penalties,
                     llama_vocab_n_tokens(vocab),
                     64,
                     repeatPenalty,
