@@ -75,12 +75,12 @@ class VoskWakeWordEngine(private val context: Context) {
                 var consecutiveErrors = 0
 
                 while (isActive && isListening) {
-                    val read = recorder.read(pcmBuffer, 0, pcmBuffer.size)
+                    val read = (recorder?.read(pcmBuffer, 0, pcmBuffer.size) ?: -1)
                     if (read <= 0) {
                         consecutiveErrors++
                         if (consecutiveErrors >= 8) {
-                            try { recorder.stop() } catch (_: Exception) {}
-                            try { recorder.release() } catch (_: Exception) {}
+                            try { recorder?.stop() } catch (_: Exception) {}
+                            try { recorder?.release() } catch (_: Exception) {}
                             delay(600L)
                             if (!isActive || !isListening) break
                             recorder = createRecorder()
