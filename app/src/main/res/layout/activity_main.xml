@@ -30,7 +30,7 @@
                 android:gravity="center"
                 android:letterSpacing="0.06"
                 android:maxLines="1"
-                android:text="OPENNOVA"
+                android:text="WAKE UP"
                 android:textColor="@color/text_secondary"
                 android:textSize="9sp"
                 android:textStyle="bold" />
@@ -257,7 +257,7 @@
                 android:fontFamily="monospace"
                 android:letterSpacing="0.04"
                 android:maxLines="1"
-                android:text="STANDBY // SAY OPENNOVA OR TAP ORB"
+                android:text="STANDBY // SAY WAKE UP OR UTH JAO"
                 android:textColor="@color/text_secondary"
                 android:textSize="9sp" />
 
@@ -359,7 +359,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_input_box"
                 android:fontFamily="monospace"
-                android:hint="&gt; Type command or say OpenNova..."
+                android:hint="&gt; Type command or say Wake Up / Uth Jao..."
                 android:imeOptions="actionSend"
                 android:inputType="textCapSentences"
                 android:maxLines="2"
@@ -510,7 +510,7 @@
                     android:background="@drawable/bg_glass_circle_off"
                     android:padding="7dp"
                     android:src="@drawable/ic_hud_wave"
-                    android:contentDescription="OpenNova Wake Word" />
+                    android:contentDescription="Wake Up / Uth Jao Listener" />
                 <TextView
                     android:id="@+id/tvDockWake"
                     android:layout_width="wrap_content"

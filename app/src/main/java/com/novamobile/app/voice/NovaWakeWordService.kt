@@ -59,7 +59,7 @@ class NovaWakeWordService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = buildNotification("Listening strictly for \"OpenNova\"")
+        val notification = buildNotification("Listening for \"Wake Up\" or \"Uth Jao\"")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
@@ -74,7 +74,7 @@ class NovaWakeWordService : LifecycleService() {
     private fun startWakeListening() {
         val modelDir = voskDownloader.findInstalledModelDir()
         if (modelDir == null) {
-            updateNotification("Install offline Vosk model in Setup Wizard to enable OpenNova wake word")
+            updateNotification("Install offline Vosk model in Setup Wizard to enable Wake Up / Uth Jao")
             return
         }
         val app = application as NovaApplication
@@ -105,7 +105,7 @@ class NovaWakeWordService : LifecycleService() {
 
             override fun onAudioAmplitude(level01: Float) {}
             override fun onEngineError(message: String) {
-                updateNotification("OpenNova listener paused: $message")
+                updateNotification("Wake Up listener paused: $message")
             }
         })
     }

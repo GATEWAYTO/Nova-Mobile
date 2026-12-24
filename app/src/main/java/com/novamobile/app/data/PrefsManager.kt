@@ -75,4 +75,33 @@ class PrefsManager(context: Context) {
     var autoCloudAgentOverride: Boolean
         get() = prefs.getBoolean("auto_cloud_agent_override", true)
         set(value) = prefs.edit().putBoolean("auto_cloud_agent_override", value).apply()
+
+    // Voice Priority: "LOCAL_FIRST" (default: Sherpa-ONNX offline -> Android TTS) or "CLOUD_SARVAM" (Sarvam Bulbul -> Local fallback)
+    var voicePriorityMode: String
+        get() = prefs.getString("voice_priority_mode", "LOCAL_FIRST") ?: "LOCAL_FIRST"
+        set(value) = prefs.edit().putString("voice_priority_mode", value).apply()
+
+    var selectedSherpaVoicePackId: String
+        get() = prefs.getString("selected_sherpa_voice_pack_id", "HINDI_PRATHAM") ?: "HINDI_PRATHAM"
+        set(value) = prefs.edit().putString("selected_sherpa_voice_pack_id", value).apply()
+
+    var sarvamModel: String
+        get() = prefs.getString("sarvam_model", "bulbul:v4-flash") ?: "bulbul:v4-flash"
+        set(value) = prefs.edit().putString("sarvam_model", value).apply()
+
+    var sarvamSpeaker: String
+        get() = prefs.getString("sarvam_speaker", "shubh_enhi_ads") ?: "shubh_enhi_ads"
+        set(value) = prefs.edit().putString("sarvam_speaker", value).apply()
+
+    var sarvamPace: Float
+        get() = prefs.getFloat("sarvam_pace", 1.0f)
+        set(value) = prefs.edit().putFloat("sarvam_pace", value.coerceIn(0.5f, 2.0f)).apply()
+
+    var sarvamPitch: Float
+        get() = prefs.getFloat("sarvam_pitch", 0.0f)
+        set(value) = prefs.edit().putFloat("sarvam_pitch", value.coerceIn(-0.5f, 0.5f)).apply()
+
+    var sarvamLoudness: Float
+        get() = prefs.getFloat("sarvam_loudness", 1.0f)
+        set(value) = prefs.edit().putFloat("sarvam_loudness", value.coerceIn(0.1f, 2.5f)).apply()
 }

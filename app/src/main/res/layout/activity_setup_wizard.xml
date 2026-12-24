@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:layout_marginBottom="14dp"
-            android:text="2 GB RAM Safe Mode • Wake Word: OpenNova Only"
+            android:text="2 GB RAM Safe Mode • Wake Words: Wake Up / Uth Jao"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -82,7 +82,7 @@
                 <TextView android:id="@+id/tvPermMic" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Microphone (Required)" android:textSize="13sp" />
                 <TextView android:id="@+id/tvPermNotif" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Notifications (Required)" android:textSize="13sp" />
                 <TextView android:id="@+id/tvPermOverlay" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Display Over Other Apps (Floating Pop-Up)" android:textSize="13sp" />
-                <TextView android:id="@+id/tvPermBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Ignore Battery Optimizations (Background OpenNova)" android:textSize="13sp" />
+                <TextView android:id="@+id/tvPermBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Ignore Battery Optimizations (Background Wake Up / Uth Jao)" android:textSize="13sp" />
                 <TextView android:id="@+id/tvPermAccessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingVertical="3dp" android:text="[ ] Accessibility Service (Optional / Screen Vision)" android:textSize="13sp" />
             </LinearLayout>
 

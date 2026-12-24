@@ -44,7 +44,7 @@ class NovaApplication : Application(), ImageLoaderFactory {
         fileStorageManager = FileStorageManager(this)
         documentReader = DocumentReader(this)
         pdfGenerator = PdfDocumentGenerator(this)
-        ttsManager = NovaTtsManager(this)
+        ttsManager = NovaTtsManager(this, apiKeyStore)
         voiceAgentController = VoiceAgentController(
             this, cloudClient, localEngine, apiKeyStore, automationEngine, ttsManager
         )
@@ -62,6 +62,9 @@ class NovaApplication : Application(), ImageLoaderFactory {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) localEngine.unloadModelNow()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            localEngine.unloadModelNow()
+            ttsManager.unloadOfflineTts()
+        }
     }
 }

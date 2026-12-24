@@ -4,6 +4,11 @@
 -dontwarn com.sun.jna.**
 -dontwarn org.vosk.**
 
+# Keep Sherpa-ONNX JNI & Kotlin TTS API intact in Release builds
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-dontwarn com.k2fsa.sherpa.onnx.**
+-dontwarn org.apache.commons.compress.**
+
 # Keep JNI bridge AND its callback interface/implementations intact in Release builds
 -keep class com.novamobile.app.ai.LlamaJniBridge { *; }
 -keep interface com.novamobile.app.ai.LlamaJniBridge$TokenByteCallback { *; }

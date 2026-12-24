@@ -333,10 +333,13 @@ User request: $userQuestion"""
         }
     }
 
-    private fun buildSystemPrompt(quickMode: Boolean): String = if (quickMode) {
-        "You are Nova Mobile, a concise personal voice assistant. Reply clearly in 2-4 short sentences in the user's language (English, Hindi, or Hinglish). Never repeat words."
-    } else {
-        "You are Nova Mobile, a helpful hands-free personal AI assistant on Android. Answer clearly and accurately in the user's language (English, Hindi, or Hinglish) with clean formatting."
+    private fun buildSystemPrompt(quickMode: Boolean): String {
+        val scriptRule = " When replying in Hindi or Hinglish, always write Hindi words in Devanagari script (हिंदी) and keep English or technical words in English letters (for example: आपका Wi-Fi ON हो गया है) so voice speech pronounces both naturally."
+        return if (quickMode) {
+            "You are Nova Mobile, a concise personal voice assistant. Reply clearly in 2-4 short sentences in the user's language (English, Hindi, or Hinglish). Never repeat words.$scriptRule"
+        } else {
+            "You are Nova Mobile, a helpful hands-free personal AI assistant on Android. Answer clearly and accurately in the user's language (English, Hindi, or Hinglish) with clean formatting.$scriptRule"
+        }
     }
 
     private fun buildOfflineHint(reason: String?): String =

@@ -13,17 +13,18 @@ android {
         applicationId = "com.novamobile.app"
         minSdk = 28
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
+        ndk {
+            // arm64-v8a keeps Sherpa-ONNX + Vosk + llama.cpp APK lean & avoids 32-bit NEON issues
+            abiFilters += listOf("arm64-v8a")
+        }
+
         if (enableNativeLlama) {
-            ndk {
-                // arm64-v8a avoids 32-bit ggml NEON NDK compile errors & halves CI build time
-                abiFilters += listOf("arm64-v8a")
-            }
             externalNativeBuild {
                 cmake {
                     cppFlags += listOf("-std=c++17", "-O3")
@@ -125,6 +126,9 @@ dependencies {
     // Offline Speech-to-Text (Vosk)
     implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation("com.alphacephei:vosk-android:0.3.47")
+
+    // Archive extraction for Sherpa-ONNX .tar.bz2 offline neural voice packs
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     // Offline PDF text extraction (pure Java, initialized lazily to save RAM)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")

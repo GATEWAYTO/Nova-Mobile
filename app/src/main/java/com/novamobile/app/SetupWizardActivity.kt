@@ -267,7 +267,7 @@ class SetupWizardActivity : AppCompatActivity() {
         setPermLine(tvPermMic, mic, "Microphone (Required)")
         setPermLine(tvPermNotif, notif, "Notifications (Required)")
         setPermLine(tvPermOverlay, PermissionManager.hasOverlayPermission(this), "Display Over Other Apps (Floating Pop-Up)")
-        setPermLine(tvPermBattery, PermissionManager.hasBatteryOptimizationExemption(this), "Ignore Battery Optimizations (Background OpenNova)")
+        setPermLine(tvPermBattery, PermissionManager.hasBatteryOptimizationExemption(this), "Ignore Battery Optimizations (Background Wake Up / Uth Jao)")
         setPermLine(tvPermAccessibility, PermissionManager.hasAccessibilityPermission(this), "Accessibility Service (Optional / Screen Vision)")
         btnFinishWizard.isEnabled = mic && notif; btnFinishWizard.alpha = if (mic && notif) 1.0f else 0.45f
     }

@@ -17,6 +17,9 @@ import com.novamobile.app.keys.ApiKeyParser
 import com.novamobile.app.keys.ApiProvider
 import com.novamobile.app.visual.ScreenExplainDetector
 import com.novamobile.app.visual.VisualExplainerDetector
+import com.novamobile.app.voice.SarvamBulbulClient
+import com.novamobile.app.voice.SherpaTtsEngine
+import com.novamobile.app.voice.SherpaVoicePackOption
 import com.novamobile.app.voice.WakeWordMatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,15 +29,24 @@ import java.nio.charset.StandardCharsets
 
 class NovaCoreUnitTest {
     @Test
-    fun wakeWord_acceptsOnlyStrictOpenNova() {
-        assertTrue(WakeWordMatcher.matchStrict("OpenNova").triggered)
-        assertTrue(WakeWordMatcher.matchStrict("open nova").triggered)
-        val inline = WakeWordMatcher.matchStrict("Open Nova turn on flashlight")
-        assertTrue(inline.triggered)
-        assertEquals("turn on flashlight", inline.trailingCommand)
-        assertFalse(WakeWordMatcher.matchStrict("Nova").triggered)
+    fun wakeWord_acceptsWakeUpAndUthJaoInEnglishAndHindi() {
+        assertTrue(WakeWordMatcher.matchStrict("Wake Up").triggered)
+        assertTrue(WakeWordMatcher.matchStrict("wakeup").triggered)
+        assertTrue(WakeWordMatcher.matchStrict("Uth Jao").triggered)
+        assertTrue(WakeWordMatcher.matchStrict("उठ जाओ").triggered)
+        assertTrue(WakeWordMatcher.matchStrict("उठो").triggered)
+        assertTrue(WakeWordMatcher.matchStrict("वेक अप").triggered)
+
+        val inlineEn = WakeWordMatcher.matchStrict("Wake up turn on flashlight")
+        assertTrue(inlineEn.triggered)
+        assertEquals("turn on flashlight", inlineEn.trailingCommand)
+
+        val inlineHi = WakeWordMatcher.matchStrict("Uth jao open YouTube")
+        assertTrue(inlineHi.triggered)
+        assertEquals("open youtube", inlineHi.trailingCommand)
+
         assertFalse(WakeWordMatcher.matchStrict("Hey Nova").triggered)
-        assertFalse(WakeWordMatcher.matchStrict("Mira").triggered)
+        assertFalse(WakeWordMatcher.matchStrict("OpenNova").triggered)
     }
 
     @Test
@@ -224,5 +236,34 @@ class NovaCoreUnitTest {
         assertTrue(mime.contains("=?UTF-8?B?"))
         assertTrue(mime.contains("Content-Transfer-Encoding: base64"))
         assertTrue(mime.endsWith("\r\n.\r\n"))
+    }
+
+    @Test
+    fun v21SherpaAndSarvamVoiceStack_validatesProperly() {
+        assertTrue(SherpaVoicePackOption.values().size >= 5)
+        assertEquals(SherpaVoicePackOption.HINDI_PRATHAM, SherpaVoicePackOption.fromId("UNKNOWN"))
+
+        val chunks = SherpaTtsEngine.splitIntoSpokenSentences("नमस्ते! आपका Wi-Fi ON हो गया है। Battery is 80 percent.", 40)
+        assertTrue(chunks.size >= 2)
+
+        assertEquals("hi-IN", SarvamBulbulClient.detectLanguageCode("आपका timer set हो गया है"))
+        assertEquals("en-IN", SarvamBulbulClient.detectLanguageCode("Your timer is set for 5 minutes"))
+
+        // Speaker compatibility guard prevents HTTP 400 mismatches between v4-flash and v3
+        assertEquals("shubh_enhi_ads", SarvamBulbulClient.resolveValidSpeaker(SarvamBulbulClient.MODEL_V4_FLASH, "shubh"))
+        assertEquals("shubh", SarvamBulbulClient.resolveValidSpeaker(SarvamBulbulClient.MODEL_V3, "aparna_hi_customer"))
+
+        val req = SarvamBulbulClient.buildRequestJson(
+            text = "नमस्ते! Nova is ready.",
+            model = SarvamBulbulClient.MODEL_V4_FLASH,
+            speaker = "aparna_hi_customer",
+            pace = 1.05,
+            pitch = 0.0,
+            loudness = 1.0
+        )
+        assertEquals("bulbul:v4-flash", req.getString("model"))
+        assertEquals("hi-IN", req.getString("language_code"))
+        assertEquals("aparna_hi_customer", req.getString("speaker"))
+        assertEquals("wav", req.getString("output_audio_codec"))
     }
 }

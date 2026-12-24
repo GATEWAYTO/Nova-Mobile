@@ -80,6 +80,16 @@ class ApiKeyStore(context: Context) {
         prefs.edit().remove("gmail_smtp_address").remove("gmail_smtp_app_password").apply()
     }
 
+    var sarvamApiKey: String?
+        get() = prefs.getString("sarvam_tts_api_key", null)
+        set(value) = prefs.edit().putString("sarvam_tts_api_key", value?.trim()).apply()
+
+    fun hasSarvamApiKey(): Boolean = !sarvamApiKey.isNullOrBlank()
+
+    fun clearSarvamApiKey() {
+        prefs.edit().remove("sarvam_tts_api_key").apply()
+    }
+
     fun importFromText(rawText: String): ImportSummary {
         val parsed = ApiKeyParser.parse(rawText)
         val addedCounts = LinkedHashMap<ApiProvider, Int>()

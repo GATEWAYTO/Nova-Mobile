@@ -130,7 +130,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "Scanned PDF exceeds 8 MB inline limit; try a smaller PDF.", Toast.LENGTH_LONG).show()
                 }
             } else {
-                tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
+                tvOrbStatus.text = "STANDBY // SAY WAKE UP OR UTH JAO"
                 Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "Could not read attachment", Toast.LENGTH_LONG).show()
             }
         }
@@ -319,7 +319,7 @@ class MainActivity : AppCompatActivity() {
         app.ttsManager.setSpeakingListener { speaking ->
             runOnUiThread {
                 novaOrb.setOrbState(if (speaking) NovaOrbView.OrbState.SPEAKING else NovaOrbView.OrbState.IDLE)
-                tvOrbStatus.text = if (speaking) "TRANSMITTING // SPEAKING" else "STANDBY // SAY OPENNOVA OR TAP ORB"
+                tvOrbStatus.text = if (speaking) "TRANSMITTING // SPEAKING" else "STANDBY // SAY WAKE UP OR UTH JAO"
             }
         }
     }
@@ -469,7 +469,7 @@ class MainActivity : AppCompatActivity() {
                 updateMemoryLine()
             }
             novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
-            tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
+            tvOrbStatus.text = "STANDBY // SAY WAKE UP OR UTH JAO"
             val shouldSpeak = prefs.speakReplies || prefs.blindAccessibleMode
             if (shouldSpeak && response.text.isNotBlank() && response.files.isEmpty()) {
                 app.ttsManager.speak(response.text)
@@ -483,7 +483,7 @@ class MainActivity : AppCompatActivity() {
         if (NovaWakeWordService.isRunning) {
             startService(Intent(this, NovaWakeWordService::class.java).setAction(NovaWakeWordService.ACTION_STOP))
             prefs.wakeWordServiceEnabled = false
-            Toast.makeText(this, "Background OpenNova listener stopped", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Background Wake Up / Uth Jao listener stopped", Toast.LENGTH_SHORT).show()
         } else {
             if (VoskModelDownloader(this).findInstalledModelDir() == null) {
                 Toast.makeText(this, "Install an offline Vosk model in Setup Wizard first.", Toast.LENGTH_LONG).show()
@@ -491,7 +491,7 @@ class MainActivity : AppCompatActivity() {
             }
             ContextCompat.startForegroundService(this, Intent(this, NovaWakeWordService::class.java).setAction(NovaWakeWordService.ACTION_START))
             prefs.wakeWordServiceEnabled = true
-            Toast.makeText(this, "Listening strictly for \"OpenNova\" in background", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Listening for \"Wake Up\" / \"Uth Jao\" in background", Toast.LENGTH_SHORT).show()
         }
         rvChat.postDelayed({ refreshModeChips() }, 350L)
     }
