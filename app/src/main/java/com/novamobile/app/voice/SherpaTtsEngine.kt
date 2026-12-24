@@ -307,7 +307,7 @@ class SherpaTtsEngine(private val context: Context) {
     }
 
     companion object {
-        private const val MAX_PHRASE_CHARS = 130
+        private const val MAX_PHRASE_CHARS = 90
 
         /**
          * Splits text into natural spoken phrases (breaking at sentences, newlines, commas,
@@ -315,8 +315,10 @@ class SherpaTtsEngine(private val context: Context) {
          */
         fun splitIntoNaturalPhrases(text: String): List<SpokenPhrase> {
             val cleaned = text
-                .replace(Regex("[*_`#~]"), " ")
+                .replace(Regex("[*_`#~()\\[\\]{}<>\"']+"), " ")
+                .replace(Regex("[॥|]+"), ". ")
                 .replace(Regex("\\n+"), ". ")
+                .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s.,!?;:।—–-]"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim()
                 .take(6000)
@@ -368,8 +370,37 @@ class SherpaTtsEngine(private val context: Context) {
             return out
         }
 
+        private fun splitLongWordSafely(word: String, maxWordChars: Int = 48): List<String> {
+            if (word.length <= maxWordChars) return listOf(word)
+            val parts = mutableListOf<String>()
+            val cur = StringBuilder()
+            var i = 0
+            while (i < word.length) {
+                val ch = word[i]
+                cur.append(ch)
+                i++
+                // Keep Devanagari vowel signs / halant / combining marks attached to their base char
+                while (i < word.length && (
+                        Character.getType(word[i]) == Character.NON_SPACING_MARK.toInt() ||
+                        Character.getType(word[i]) == Character.COMBINING_SPACING_MARK.toInt() ||
+                        Character.getType(word[i]) == Character.ENCLOSING_MARK.toInt()
+                    )
+                ) {
+                    cur.append(word[i])
+                    i++
+                }
+                if (cur.length >= maxWordChars) {
+                    parts.add(cur.toString())
+                    cur.clear()
+                }
+            }
+            if (cur.isNotEmpty()) parts.add(cur.toString())
+            return parts
+        }
+
         private fun wrapByWords(text: String, maxChars: Int): List<String> {
-            val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val rawWords = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val words = rawWords.flatMap { splitLongWordSafely(it, maxWordChars = minOf(48, maxChars)) }
             val result = mutableListOf<String>()
             val line = StringBuilder()
             for (word in words) {
