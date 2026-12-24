@@ -76,7 +76,13 @@ class PhoneAutomationEngine(private val context: Context, private val db: NovaDa
             return if (NovaAccessibilityService.instance?.goBack() == true) "Navigated back." else "Enable Nova Accessibility Service first."
         }
         if (lower == "open notifications" || lower == "show notifications") {
-            return if (NovaAccessibilityService.instance?.openNotifications() == true) "Opened notification shade." else "Enable Nova Accessibility Service first."
+            return if (NovaAccessibilityService.instance?.openNotifications() == true) "Opened notification shade." else "Enable Nova Assistive Hands-Free first."
+        }
+        if (lower == "open quick settings" || lower == "quick settings") {
+            return if (NovaAccessibilityService.instance?.openQuickSettings() == true) "Opened Quick Settings." else "Enable Nova Assistive Hands-Free first."
+        }
+        if (lower == "open recents" || lower == "recent apps") {
+            return if (NovaAccessibilityService.instance?.openRecents() == true) "Opened recent apps." else "Enable Nova Assistive Hands-Free first."
         }
 
         val callMatch = Regex("""^(?:call|dial|phone)\s+(.{2,36})$""").find(lower)

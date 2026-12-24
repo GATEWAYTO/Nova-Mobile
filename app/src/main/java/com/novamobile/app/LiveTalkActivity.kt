@@ -30,7 +30,7 @@ class LiveTalkActivity : AppCompatActivity() {
         tvState = findViewById(R.id.tvLiveTalkState)
         tvTranscript = findViewById(R.id.tvLiveTalkTranscript)
         btnPause = findViewById(R.id.btnLiveTalkMute)
-        voiceInput = VoiceInputManager(this)
+        voiceInput = VoiceInputManager(this, lifecycleScope)
 
         findViewById<TextView>(R.id.btnCloseLiveTalk).setOnClickListener {
             closing = true
@@ -39,7 +39,7 @@ class LiveTalkActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnLiveTalkInterrupt).setOnClickListener {
             val app = application as NovaApplication
-            app.ttsManager.stop()
+            app.ttsManager.stopSpeaking()
             activeJob?.cancel()
             paused = false
             btnPause.text = "PAUSE"
@@ -51,10 +51,10 @@ class LiveTalkActivity : AppCompatActivity() {
             paused = !paused
             if (paused) {
                 btnPause.text = "RESUME"
-                app.ttsManager.stop()
-                voiceInput.stopListening()
+                app.ttsManager.stopSpeaking()
+                voiceInput.stop()
                 tvState.text = "PAUSED"
-                orb.setMode(NovaOrbView.Mode.IDLE)
+                orb.setOrbState(NovaOrbView.OrbState.IDLE)
             } else {
                 btnPause.text = "PAUSE"
                 beginListeningLoop()
@@ -68,15 +68,19 @@ class LiveTalkActivity : AppCompatActivity() {
         if (paused || closing || isFinishing) return
         val app = application as NovaApplication
         tvState.text = "LISTENING..."
-        orb.setMode(NovaOrbView.Mode.LISTENING)
-        voiceInput.startListening(
+        orb.setOrbState(NovaOrbView.OrbState.LISTENING)
+        voiceInput.startSingleShotListening(
             onPartial = { text ->
                 runOnUiThread {
                     if (text.isNotBlank()) tvTranscript.text = "You: $text"
                 }
             },
-            onFinal = { text ->
+            onAmplitude = { amp ->
+                runOnUiThread { orb.setAmplitude(amp) }
+            },
+            onResult = { text ->
                 runOnUiThread {
+                    orb.setAmplitude(0f)
                     if (text.isBlank()) {
                         beginListeningLoop()
                         return@runOnUiThread
@@ -87,8 +91,9 @@ class LiveTalkActivity : AppCompatActivity() {
             },
             onError = { msg ->
                 runOnUiThread {
+                    orb.setAmplitude(0f)
                     tvState.text = "MIC: $msg"
-                    orb.setMode(NovaOrbView.Mode.IDLE)
+                    orb.setOrbState(NovaOrbView.OrbState.IDLE)
                 }
             }
         )
@@ -97,20 +102,30 @@ class LiveTalkActivity : AppCompatActivity() {
     private fun handleTurn(app: NovaApplication, prompt: String) {
         activeJob?.cancel()
         tvState.text = "THINKING..."
-        orb.setMode(NovaOrbView.Mode.THINKING)
+        orb.setOrbState(NovaOrbView.OrbState.THINKING)
         activeJob = lifecycleScope.launch {
             try {
-                val reply = app.aiOrchestrator.processPrompt(prompt, emptyList())
+                val history = app.dbHelper.getRecentMessages(10)
+                val reply = app.orchestrator.handleUserQuery(
+                    userQuery = prompt,
+                    history = history,
+                    onStatusUpdate = { st -> runOnUiThread { tvState.text = st.uppercase() } },
+                    onPartialUpdate = { partial ->
+                        runOnUiThread { tvTranscript.text = "You: $prompt\n\nNova: $partial" }
+                    }
+                )
                 val replyText = reply.text
-                tvTranscript.text = "You: $prompt\n\nNova: $replyText"
-                tvState.text = "SPEAKING..."
-                orb.setMode(NovaOrbView.Mode.SPEAKING)
-                app.ttsManager.speak(replyText)
+                runOnUiThread {
+                    tvTranscript.text = "You: $prompt\n\nNova: $replyText"
+                    tvState.text = "SPEAKING..."
+                    orb.setOrbState(NovaOrbView.OrbState.SPEAKING)
+                }
+                app.ttsManager.speakAndAwait(replyText)
             } catch (e: Exception) {
-                tvTranscript.text = "Error: ${e.message}"
+                runOnUiThread { tvTranscript.text = "Error: ${e.message}" }
             } finally {
                 if (!paused && !closing && !isFinishing) {
-                    beginListeningLoop()
+                    runOnUiThread { beginListeningLoop() }
                 }
             }
         }
@@ -119,8 +134,8 @@ class LiveTalkActivity : AppCompatActivity() {
     override fun onDestroy() {
         closing = true
         activeJob?.cancel()
-        voiceInput.stopListening()
-        (application as NovaApplication).ttsManager.stop()
+        voiceInput.stop()
+        (application as NovaApplication).ttsManager.stopSpeaking()
         super.onDestroy()
     }
 }

@@ -11,7 +11,7 @@ class BootReceiver : BroadcastReceiver() {
             intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED
         ) {
             try {
-                if (PrefsManager(context).wakeWordEnabled) {
+                if (PrefsManager(context).wakeWordServiceEnabled) {
                     NovaWakeWordService.start(context)
                 }
             } catch (_: Exception) {}

@@ -266,4 +266,27 @@ class NovaCoreUnitTest {
         assertEquals("aparna_hi_customer", req.getString("speaker"))
         assertEquals("wav", req.getString("output_audio_codec"))
     }
+
+    @Test
+    fun v24AssistiveTapUnlockPaymentNotebookAndDownloadsDetectors_workAccurately() {
+        assertTrue(MultiStepAgentDetector.isUnlockPhoneCommand("unlock my phone"))
+        assertTrue(MultiStepAgentDetector.isUnlockPhoneCommand("phone unlock karo"))
+        assertTrue(MultiStepAgentDetector.isNumberedScreenQuery("show screen numbers"))
+        assertEquals("2", MultiStepAgentDetector.extractDirectTapTarget("tap 2"))
+        assertEquals("top right", MultiStepAgentDetector.extractDirectTapTarget("tap top right"))
+        assertEquals("grid 5", MultiStepAgentDetector.extractDirectTapTarget("tap grid 5"))
+        assertEquals("Send", MultiStepAgentDetector.extractDirectTapTarget("click button Send"))
+
+        val centerGrid = com.novamobile.app.automation.NovaAccessibilityService.resolveRegionOrGridPercent("grid 5")
+        assertEquals(0.5f, centerGrid?.first ?: -1f, 0.01f)
+        assertEquals(0.5f, centerGrid?.second ?: -1f, 0.01f)
+
+        assertTrue(MultiStepAgentDetector.isPaymentOrSensitiveIntent("Pay 500 rupees on PhonePe"))
+        assertTrue(MultiStepAgentDetector.isRiskyLabel("Proceed to Pay"))
+        assertTrue(MultiStepAgentDetector.isConfirmReply("Yes, proceed"))
+
+        assertTrue(MultiStepAgentDetector.isGeminiNotebookCommand("ask gemini explain quantum tunneling"))
+        assertEquals("explain quantum tunneling", MultiStepAgentDetector.extractGeminiNotebookPrompt("ask gemini explain quantum tunneling"))
+        assertTrue(MultiStepAgentDetector.isOpenDownloadedPdfCommand("open latest downloaded pdf"))
+    }
 }

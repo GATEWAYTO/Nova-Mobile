@@ -2,14 +2,6 @@ package com.novamobile.app.automation
 
 import java.util.Locale
 
-/**
- * Pure-Kotlin detector that classifies:
- * 1. Offline screen-reader commands ("read my screen", "screen padho")
- * 2. Automatic email write & send commands ("send email to ...", "write email and send")
- * 3. Multi-step UI automation commands (YouTube, WhatsApp, Instagram, Snapchat, etc.)
- *    which trigger automatic Local -> Cloud AI Agent override even when Local AI is active.
- * 4. Voice/text confirmations ("yes", "confirm", "haan") and cancellations ("no", "cancel").
- */
 object MultiStepAgentDetector {
 
     private val ACTION_VERBS = listOf(
@@ -33,12 +25,22 @@ object MultiStepAgentDetector {
         "spotify" to "com.spotify.music",
         "maps" to "com.google.android.apps.maps",
         "play store" to "com.android.vending",
-        "settings" to "com.android.settings"
+        "settings" to "com.android.settings",
+        "gemini" to "com.google.android.apps.bard",
+        "gpay" to "com.google.android.apps.nbu.paisa.user",
+        "phonepe" to "com.phonepe.app",
+        "paytm" to "net.one97.paytm"
     )
 
     private val RISKY_NODE_WORDS = listOf(
-        "send", "delete", "remove", "pay", "purchase", "buy now",
-        "transfer", "confirm payment", "bhejo", "uninstall", "erase"
+        "send", "delete", "remove", "pay", "pay now", "proceed to pay", "purchase", "buy now",
+        "place order", "confirm order", "checkout", "transfer", "send money", "confirm payment",
+        "upi", "bhejo", "uninstall", "erase", "format"
+    )
+
+    private val PAYMENT_INTENT_WORDS = listOf(
+        "pay ", "payment", "send money", "transfer money", "upi", "gpay", "google pay",
+        "phonepe", "paytm", "buy now", "place order", "checkout", "paise bhejo"
     )
 
     fun isReadScreenQuery(query: String): Boolean {
@@ -51,6 +53,68 @@ object MultiStepAgentDetector {
             low.contains("read aloud what is on screen") ||
             low.contains("what is written on screen") ||
             low.contains("screen par kya likha")
+    }
+
+    fun isNumberedScreenQuery(query: String): Boolean {
+        val low = query.lowercase(Locale.ROOT).trim()
+        return low.contains("number screen") ||
+            low.contains("screen numbers") ||
+            low.contains("show buttons") ||
+            low.contains("list buttons") ||
+            low.contains("what can i tap") ||
+            low.contains("what buttons are on screen") ||
+            low.contains("screen buttons")
+    }
+
+    fun isUnlockPhoneCommand(query: String): Boolean {
+        val low = query.lowercase(Locale.ROOT).trim()
+        return low == "unlock" ||
+            low == "unlock phone" ||
+            low == "unlock my phone" ||
+            low == "open lock" ||
+            low == "phone unlock karo" ||
+            low == "lock kholo" ||
+            low.contains("put my phone password") ||
+            low.contains("enter my phone password") ||
+            low.contains("enter my pin")
+    }
+
+    fun isGeminiNotebookCommand(query: String): Boolean {
+        val low = query.lowercase(Locale.ROOT).trim()
+        return low.startsWith("ask gemini") ||
+            low.startsWith("gemini se pucho") ||
+            low.contains("in gemini notebook") ||
+            low.contains("nova mobile notebook") ||
+            low.contains("open gemini notebook") ||
+            low.contains("chat with gemini")
+    }
+
+    fun extractGeminiNotebookPrompt(query: String): String {
+        return query.replaceFirst(
+            Regex("""(?i)^(ask\s+gemini(?:\s+to|\s+about)?|gemini\s+se\s+pucho|open\s+gemini\s+notebook(?:\s+and\s+ask)?|chat\s+with\s+gemini(?:\s+about)?)\s*"""),
+            ""
+        ).trim()
+    }
+
+    fun isOpenDownloadedPdfCommand(query: String): Boolean {
+        val low = query.lowercase(Locale.ROOT).trim()
+        val hasPdf = low.contains("pdf")
+        val hasDl = low.contains("download") || low.contains("latest") || low.contains("recent")
+        val hasAction = low.contains("open") || low.contains("read") || low.contains("show") || low.contains("kholo") || low.contains("padho")
+        return hasPdf && hasDl && hasAction
+    }
+
+    fun extractDirectTapTarget(query: String): String? {
+        val m = Regex("""(?i)^(?:tap|click|press|touch)\s+(?:on\s+)?(?:number\s+|item\s+|button\s+)?(.{1,40})$""").find(query.trim())
+            ?: return null
+        val target = m.groupValues[1].trim().trimEnd('.', '!')
+        if (target.contains(" and ") || target.contains(" then ")) return null
+        return target
+    }
+
+    fun isPaymentOrSensitiveIntent(query: String): Boolean {
+        val low = " ${query.lowercase(Locale.ROOT)} "
+        return PAYMENT_INTENT_WORDS.any { low.contains(it) }
     }
 
     fun isEmailCommand(query: String): Boolean {
@@ -69,20 +133,18 @@ object MultiStepAgentDetector {
     fun isMultiStepPhoneTask(query: String): Boolean {
         val low = query.lowercase(Locale.ROOT).trim()
         if (low.length < 6) return false
-        // Exclude file/PDF/ZIP generation prompts so they go to the file pipeline
         if (low.contains(".pdf") || low.contains(".zip") || low.contains(".py") || low.contains(".txt")) return false
 
         val mentionsApp = AUTOMATION_APPS.keys.any { Regex("""\b${Regex.escape(it)}\b""").containsMatchIn(low) }
         val verbHits = ACTION_VERBS.count { Regex("""\b$it\b""").containsMatchIn(low) }
         val hasChain = CHAIN_WORDS.any { low.contains(it) }
 
-        // Messaging on WhatsApp / Instagram / Snapchat / Telegram
         if (mentionsApp && (low.contains("message") || low.contains("send") || low.contains("dm") ||
-                low.contains("search") || low.contains("play") || low.contains("bhejo") || low.contains("chalao"))
+                low.contains("search") || low.contains("play") || low.contains("bhejo") || low.contains("chalao") ||
+                low.contains("pay") || low.contains("transfer"))
         ) {
             return true
         }
-        // Any multi-step chained phone action ("open X and click Y", "scroll down and tap...")
         if (verbHits >= 2 && (mentionsApp || hasChain || low.contains("screen") || low.contains("button"))) {
             return true
         }
@@ -92,7 +154,10 @@ object MultiStepAgentDetector {
 
     fun isConfirmReply(query: String): Boolean {
         val low = query.lowercase(Locale.ROOT).trim().trimEnd('.', '!')
-        return low in setOf("yes", "yeah", "yep", "confirm", "send", "send it", "do it", "proceed", "ok", "okay", "haan", "ha", "bhej do", "kar do")
+        return low in setOf(
+            "yes", "yes proceed", "yes, proceed", "yeah", "yep", "confirm", "approved",
+            "send", "send it", "do it", "proceed", "ok", "okay", "haan", "ha", "bhej do", "kar do"
+        )
     }
 
     fun isCancelReply(query: String): Boolean {

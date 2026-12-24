@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nova Mobile</string>
-    <string name="accessibility_service_label">Nova Hands-Free Automation</string>
-    <string name="accessibility_service_desc">Enables Nova Mobile v2.1 to read screens aloud offline for blind users, tap/type/scroll across apps hands-free, and capture screen context when asked.</string>
+    <string name="accessibility_service_label">Nova Assistive Hands-Free</string>
+    <string name="accessibility_service_intro">Voice-controlled assistive tool for blind and hands-free users: reads screens aloud with numbered items, taps anywhere by voice, and requires confirmation before payments or sensitive actions.</string>
+    <string name="accessibility_service_desc">Nova Mobile is an assistive screen reader and hands-free voice controller for blind and mobility-impaired users. It reads visible screen text aloud offline, assigns spoken numbers to buttons for tap-by-voice control, supports relative/grid gesture taps, opens downloaded PDFs, and pauses for explicit confirmation before payments, transfers, or deletions.</string>
     <string name="wake_word_hint">Say "Wake Up" or "Uth Jao" anytime, or tap the orb</string>
     <string name="notif_channel_name">Nova Wake Word Listener</string>
     <string name="notif_listening_title">Nova Mobile Active</string>

@@ -1,10 +1,13 @@
 package com.novamobile.app.ai
 
 import android.content.Context
+import com.novamobile.app.automation.GeminiNotebookHelper
+import com.novamobile.app.automation.GuidedUnlockHelper
 import com.novamobile.app.automation.MultiStepAgentDetector
 import com.novamobile.app.automation.NovaAccessibilityService
 import com.novamobile.app.automation.PhoneAutomationEngine
 import com.novamobile.app.automation.VoiceAgentController
+import com.novamobile.app.files.DownloadsPdfHelper
 import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.HistoryMemoryRecall
 import com.novamobile.app.data.NovaDatabaseHelper
@@ -73,20 +76,116 @@ class AiOrchestrator(
             return@coroutineScope captureAndExplainScreen(userQuery, onBeforeScreenshot, onStatusUpdate)
         }
 
-        // 1. Offline Screen Reader for blind & accessible users ("read my screen", "screen padho")
+        // 0c. Voice Unlock Flow ("Unlock phone" after "Wake up")
+        if (attachedDoc == null && MultiStepAgentDetector.isUnlockPhoneCommand(userQuery)) {
+            onStatusUpdate?.invoke("Waking screen & unlocking...")
+            val unlockMsg = GuidedUnlockHelper.executeVoiceUnlock(
+                context = context,
+                encryptedPin = keyStore.unlockPin,
+                service = NovaAccessibilityService.instance
+            )
+            return@coroutineScope AiResponse(text = unlockMsg, providerLabel = "Unlock Assistant")
+        }
+
+        // 0d. Downloads PDF Pickup ("open downloaded pdf", "read latest downloaded pdf")
+        if (attachedDoc == null && MultiStepAgentDetector.isOpenDownloadedPdfCommand(userQuery)) {
+            val latest = withContext(Dispatchers.IO) { DownloadsPdfHelper.findLatestDownloadedPdf(context) }
+                ?: return@coroutineScope AiResponse(
+                    text = "No PDF file found in your Downloads folder yet.",
+                    providerLabel = "Downloads PDF"
+                )
+            val opened = DownloadsPdfHelper.openPdfInViewer(context, latest)
+            val msg = if (opened) {
+                "Opened your latest downloaded PDF: ${latest.name}."
+            } else {
+                "Found ${latest.name} in Downloads, but no PDF viewer app could open it."
+            }
+            return@coroutineScope AiResponse(text = msg, providerLabel = "Downloads PDF")
+        }
+
+        // 0e. Dedicated Gemini Notebook ("Nova Mobile") Handoff
+        if (attachedDoc == null && MultiStepAgentDetector.isGeminiNotebookCommand(userQuery)) {
+            onBeforeScreenshot?.invoke()
+            val promptForGemini = MultiStepAgentDetector.extractGeminiNotebookPrompt(userQuery)
+            val resMsg = GeminiNotebookHelper.askInDedicatedGeminiNotebook(context, promptForGemini, onStatusUpdate)
+            return@coroutineScope AiResponse(text = resMsg, providerLabel = "Gemini Notebook")
+        }
+
+        // 1. Offline Screen Reader & Numbered Screen Elements for blind & hands-free users
+        if (attachedDoc == null && MultiStepAgentDetector.isNumberedScreenQuery(userQuery)) {
+            val service = NovaAccessibilityService.instance
+            if (service != null) {
+                onBeforeScreenshot?.invoke()
+                delay(180L)
+                return@coroutineScope AiResponse(
+                    text = service.readNumberedScreenElements(),
+                    providerLabel = "Assistive Screen Numbers"
+                )
+            }
+            return@coroutineScope AiResponse(
+                text = "Turn on 'Nova Assistive Hands-Free' in Android Settings → Accessibility first.",
+                providerLabel = "Accessibility Needed",
+                isCorrupted = true
+            )
+        }
+
         if (attachedDoc == null && MultiStepAgentDetector.isReadScreenQuery(userQuery)) {
             val service = NovaAccessibilityService.instance
             if (service != null) {
                 onBeforeScreenshot?.invoke()
                 delay(180L)
-                val screenText = service.readScreenText()
+                val screenText = if (prefs.blindAccessibleMode) service.readNumberedScreenElements() else service.readScreenText()
                 return@coroutineScope AiResponse(text = screenText, providerLabel = "Screen Reader (Offline)")
             }
             return@coroutineScope AiResponse(
-                text = "Turn on 'Nova Hands-Free Automation' in Android Settings → Accessibility so Nova can read your screen aloud offline.",
+                text = "Turn on 'Nova Assistive Hands-Free' in Android Settings → Accessibility so Nova can read your screen aloud offline.",
                 providerLabel = "Accessibility Needed",
                 isCorrupted = true
             )
+        }
+
+        // 1-pre. Universal Direct Tap Anywhere ("tap 2", "tap top right", "tap grid 5", "tap Send")
+        val directTap = if (attachedDoc == null) MultiStepAgentDetector.extractDirectTapTarget(userQuery) else null
+        if (directTap != null) {
+            val service = NovaAccessibilityService.instance
+                ?: return@coroutineScope AiResponse(
+                    text = "Turn on 'Nova Assistive Hands-Free' in Android Settings → Accessibility to tap by voice.",
+                    providerLabel = "Accessibility Needed",
+                    isCorrupted = true
+                )
+            onBeforeScreenshot?.invoke()
+            delay(160L)
+            val num = directTap.toIntOrNull()
+            if (num != null) {
+                val target = service.getLastNodeById(num)
+                if (prefs.confirmSensitiveActions && target != null && MultiStepAgentDetector.isRiskyLabel(target.label)) {
+                    return@coroutineScope AiResponse(
+                        text = "Item $num is \"${target.label}\", which looks like a sensitive action. Say \"Tap ${target.label}\" only if you want to confirm.",
+                        providerLabel = "Safety Gate"
+                    )
+                }
+                val ok = service.clickNodeById(num)
+                val label = target?.label ?: "item $num"
+                return@coroutineScope AiResponse(
+                    text = if (ok) "Tapped $num: $label." else "Could not find item $num on screen. Say \"Screen numbers\" first.",
+                    providerLabel = "Assistive Tap"
+                )
+            }
+            val pct = NovaAccessibilityService.resolveRegionOrGridPercent(directTap)
+            if (pct != null) {
+                val ok = service.tapNormalized(pct.first, pct.second)
+                return@coroutineScope AiResponse(
+                    text = if (ok) "Tapped $directTap." else "Could not dispatch gesture tap on $directTap.",
+                    providerLabel = "Assistive Grid Tap"
+                )
+            }
+            if (prefs.confirmSensitiveActions && MultiStepAgentDetector.isRiskyLabel(directTap)) {
+                return@coroutineScope voiceAgent.runMultiStepGoal("Tap $directTap", onStatusUpdate)
+            }
+            val tapped = service.clickNodeByLabel(directTap)
+            if (tapped != null) {
+                return@coroutineScope AiResponse(text = "Tapped \"${tapped.label}\".", providerLabel = "Assistive Tap")
+            }
         }
 
         // 1a. Offline single-step phone utilities (flashlight, battery, timers, notes, open single app, call)
@@ -346,5 +445,6 @@ User request: $userQuestion"""
         "Nova could not reach the local 0.5B model or a cloud AI key.\n" +
             "• Offline: Download Qwen2.5-0.5B in Setup Wizard.\n" +
             "• Cloud: Open Settings → Import API Keys from Text.\n" +
+            "• Gemini Fallback: Say \"Ask Gemini <your question>\" to use your dedicated \"${prefs.geminiNotebookName}\" notebook.\n" +
             if (!reason.isNullOrBlank()) "Details: $reason" else ""
 }

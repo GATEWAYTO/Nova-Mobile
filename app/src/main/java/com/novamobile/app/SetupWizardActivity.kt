@@ -321,7 +321,7 @@ class SetupWizardActivity : AppCompatActivity() {
             requestedBatteryInChain = true
             try { startActivity(PermissionManager.batteryOptimizationIntent(this)); return } catch (_: Exception) {}
         }
-        if (cbOptionalAccessibility.isChecked && !PermissionManager.hasAccessibilityPermission(this) && !requestedAccessibilityInChain) {
+        if (cbOptionalAccessibility.isChecked && !PermissionManager.hasAccessibilityPermission(this) && !prefs.accessibilityEnabledOnce && !requestedAccessibilityInChain) {
             requestedAccessibilityInChain = true
             Toast.makeText(this, "Enable 'Nova Hands-Free Automation' in Accessibility, then press Back", Toast.LENGTH_LONG).show()
             try { startActivity(PermissionManager.accessibilitySettingsIntent()); return } catch (_: Exception) {}

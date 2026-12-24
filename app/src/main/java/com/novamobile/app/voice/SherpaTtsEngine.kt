@@ -141,6 +141,12 @@ class SherpaTtsEngine(private val context: Context) {
     }
 
     private fun createStreamingTrack(sampleRate: Int): AudioTrack {
+        val prefs = com.novamobile.app.data.PrefsManager(context)
+        val usage = if (prefs.blindAccessibleMode || prefs.useAccessibilityAudioStream) {
+            AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY
+        } else {
+            AudioAttributes.USAGE_ASSISTANT
+        }
         val minBufBytes = AudioTrack.getMinBufferSize(
             sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT
         ).coerceAtLeast(8192)
@@ -148,7 +154,7 @@ class SherpaTtsEngine(private val context: Context) {
         return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(usage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )

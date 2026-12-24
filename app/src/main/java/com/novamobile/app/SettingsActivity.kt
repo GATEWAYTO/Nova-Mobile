@@ -66,6 +66,13 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var etGmailAddress: EditText
     private lateinit var etGmailAppPassword: EditText
     private lateinit var tvGmailSmtpStatus: TextView
+
+    // v2.4 Assistive Audio, Encrypted PIN & Gemini Notebook Controls
+    private lateinit var swAccessibilityAudioStream: Switch
+    private lateinit var etUnlockPin: EditText
+    private lateinit var tvUnlockPinStatus: TextView
+    private lateinit var etGeminiNotebookName: EditText
+    private lateinit var etGeminiDedicatedUrl: EditText
     private var pendingKeyEditText: EditText? = null
 
     private val priorityOptions = listOf(
@@ -145,6 +152,38 @@ class SettingsActivity : AppCompatActivity() {
         etGmailAddress = findViewById(R.id.etGmailAddress)
         etGmailAppPassword = findViewById(R.id.etGmailAppPassword)
         tvGmailSmtpStatus = findViewById(R.id.tvGmailSmtpStatus)
+
+        swAccessibilityAudioStream = findViewById(R.id.swAccessibilityAudioStream)
+        etUnlockPin = findViewById(R.id.etUnlockPin)
+        tvUnlockPinStatus = findViewById(R.id.tvUnlockPinStatus)
+        etGeminiNotebookName = findViewById(R.id.etGeminiNotebookName)
+        etGeminiDedicatedUrl = findViewById(R.id.etGeminiDedicatedUrl)
+
+        swAccessibilityAudioStream.setOnCheckedChangeListener { _, checked ->
+            prefs.useAccessibilityAudioStream = checked
+        }
+        findViewById<Button>(R.id.btnSaveUnlockPin).setOnClickListener {
+            val digits = etUnlockPin.text.toString().filter { it.isDigit() }
+            if (digits.length < 4) {
+                Toast.makeText(this, "Enter at least 4 digits for PIN", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            app.apiKeyStore.unlockPin = digits
+            etUnlockPin.setText("")
+            tvUnlockPinStatus.text = "PIN Status: Encrypted & Saved (${digits.length} digits)"
+            Toast.makeText(this, "PIN encrypted & saved in Android Keystore", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnClearUnlockPin).setOnClickListener {
+            app.apiKeyStore.clearUnlockPin()
+            etUnlockPin.setText("")
+            tvUnlockPinStatus.text = "PIN Status: Not saved"
+            Toast.makeText(this, "Saved PIN cleared", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnSaveGeminiNotebook).setOnClickListener {
+            prefs.geminiNotebookName = etGeminiNotebookName.text.toString().trim().ifEmpty { "Nova Mobile" }
+            prefs.geminiDedicatedUrl = etGeminiDedicatedUrl.text.toString().trim()
+            Toast.makeText(this, "Saved Gemini Notebook: ${prefs.geminiNotebookName}", Toast.LENGTH_SHORT).show()
+        }
 
         setupVoiceSpinnersAndSliders(app)
         loadSettings()
@@ -466,6 +505,15 @@ class SettingsActivity : AppCompatActivity() {
 
         refreshSherpaStatus(app)
         refreshSarvamStatus(app)
+
+        swAccessibilityAudioStream.isChecked = prefs.useAccessibilityAudioStream
+        tvUnlockPinStatus.text = if (app.apiKeyStore.hasUnlockPin()) {
+            "PIN Status: Encrypted & Saved (${app.apiKeyStore.unlockPin?.length ?: 0} digits)"
+        } else {
+            "PIN Status: Not saved"
+        }
+        etGeminiNotebookName.setText(prefs.geminiNotebookName)
+        etGeminiDedicatedUrl.setText(prefs.geminiDedicatedUrl)
 
         etGmailAddress.setText(app.apiKeyStore.gmailAddress.orEmpty())
         etGmailAppPassword.setText(app.apiKeyStore.gmailAppPassword.orEmpty())

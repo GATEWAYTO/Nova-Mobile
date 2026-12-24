@@ -313,6 +313,18 @@ class MainActivity : AppCompatActivity() {
         }
         btnRemoveAttachment.setOnClickListener { clearPendingAttachment() }
 
+        findViewById<ImageButton>(R.id.btnDictateMic).setOnClickListener {
+            app.ttsManager.stopSpeaking()
+            startDictateIntoBox()
+        }
+        findViewById<ImageButton>(R.id.btnLiveTalk).setOnClickListener {
+            app.ttsManager.stopSpeaking()
+            if (!PermissionManager.hasMicPermission(this)) {
+                startActivity(Intent(this, SetupWizardActivity::class.java))
+            } else {
+                startActivity(Intent(this, LiveTalkActivity::class.java))
+            }
+        }
         findViewById<ImageButton>(R.id.btnSend).setOnClickListener { handleSendAction() }
         etPrompt.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { handleSendAction(); true } else false
@@ -409,6 +421,38 @@ class MainActivity : AppCompatActivity() {
             val totalCount = app.dbHelper.getTotalMessageCount()
             withContext(Dispatchers.Main) { tvMemoryCount.text = "MEM: $totalCount" }
         }
+    }
+
+    private fun startDictateIntoBox() {
+        if (!PermissionManager.hasMicPermission(this)) {
+            startActivity(Intent(this, SetupWizardActivity::class.java)); return
+        }
+        val app = application as NovaApplication
+        app.ttsManager.playWakeChime()
+        novaOrb.setOrbState(NovaOrbView.OrbState.LISTENING)
+        tvOrbStatus.text = "DICTATING INTO CHAT BOX..."
+        voiceInputManager.startSingleShotListening(
+            onPartial = { partial ->
+                etPrompt.setText(partial)
+                etPrompt.setSelection(partial.length)
+            },
+            onAmplitude = { novaOrb.setAmplitude(it) },
+            onResult = { finalText ->
+                novaOrb.setAmplitude(0f)
+                novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
+                val existing = etPrompt.text.toString().trim()
+                val merged = if (existing.isEmpty() || finalText.startsWith(existing, true)) finalText else "$existing $finalText"
+                etPrompt.setText(merged)
+                etPrompt.setSelection(merged.length)
+                etPrompt.requestFocus()
+                tvOrbStatus.text = "DICTATED // EDIT OR TAP SEND"
+            },
+            onError = { err ->
+                novaOrb.setAmplitude(0f)
+                novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
+                tvOrbStatus.text = err
+            }
+        )
     }
 
     private fun startVoiceCapture() {

@@ -31,6 +31,10 @@ sealed class PendingSensitiveAction {
         val label: String,
         val originalGoal: String
     ) : PendingSensitiveAction()
+
+    data class ApprovedMultiStepGoal(
+        val goal: String
+    ) : PendingSensitiveAction()
 }
 
 /**
@@ -130,6 +134,11 @@ class VoiceAgentController(
                     AiResponse("Could not tap \"${pending.label}\" — the screen may have changed.", "Voice Agent")
                 }
             }
+
+            is PendingSensitiveAction.ApprovedMultiStepGoal -> {
+                ttsManager.playStepTick()
+                runMultiStepGoal(pending.goal, onStatusUpdate, alreadyApproved = true)
+            }
         }
     }
 
@@ -219,8 +228,16 @@ Reply ONLY in valid JSON with keys "subject" and "body" (no markdown fences):
      */
     suspend fun runMultiStepGoal(
         userGoal: String,
-        onStatusUpdate: ((String) -> Unit)? = null
+        onStatusUpdate: ((String) -> Unit)? = null,
+        alreadyApproved: Boolean = false
     ): AiResponse {
+        if (!alreadyApproved && prefs.confirmSensitiveActions && MultiStepAgentDetector.isPaymentOrSensitiveIntent(userGoal)) {
+            pendingAction = PendingSensitiveAction.ApprovedMultiStepGoal(userGoal)
+            return AiResponse(
+                text = "Permission required before executing a payment or financial action:\n\"$userGoal\"\n\nSay \"Yes, proceed\" to approve, or \"Cancel\".",
+                providerLabel = "Payment Approval Gate"
+            )
+        }
         val service = NovaAccessibilityService.instance
             ?: return AiResponse(
                 text = "Turn on 'Nova Hands-Free Automation' in Android Settings → Accessibility so Nova can read screens and tap buttons for you.",

@@ -8,13 +8,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.novamobile.app.MainActivity
 import com.novamobile.app.NovaApplication
 import com.novamobile.app.R
+import com.novamobile.app.automation.GuidedUnlockHelper
 import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.PrefsManager
 import com.novamobile.app.overlay.FloatingVoiceOverlay
@@ -36,13 +39,18 @@ class NovaWakeWordService : LifecycleService() {
         @Volatile var isRunning: Boolean = false
             private set
         @Volatile var isMainUiForeground: Boolean = false
+
+        fun start(context: Context) {
+            val intent = Intent(context.applicationContext, NovaWakeWordService::class.java)
+                .setAction(ACTION_START)
+            ContextCompat.startForegroundService(context.applicationContext, intent)
+        }
     }
 
     private lateinit var voskEngine: VoskWakeWordEngine
     private lateinit var voskDownloader: VoskModelDownloader
     private lateinit var overlay: FloatingVoiceOverlay
     private lateinit var prefs: PrefsManager
-
     private var wakeLock: PowerManager.WakeLock? = null
 
     private fun acquireWakeLock() {
@@ -78,6 +86,7 @@ class NovaWakeWordService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        acquireWakeLock()
         val notification = buildNotification("Listening for \"Wake Up\" or \"Uth Jao\"")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -99,6 +108,7 @@ class NovaWakeWordService : LifecycleService() {
         val app = application as NovaApplication
         voskEngine.start(lifecycleScope, modelDir, true, object : VoskWakeWordEngine.Listener {
             override fun onWakeWordDetected(inlineCommand: String) {
+                GuidedUnlockHelper.wakeScreenBriefly(this@NovaWakeWordService, 10_000L)
                 app.ttsManager.playWakeChime()
                 if (isMainUiForeground) {
                     sendBroadcast(Intent(ACTION_WAKE_TRIGGERED).setPackage(packageName).putExtra(EXTRA_COMMAND, inlineCommand))
@@ -110,7 +120,7 @@ class NovaWakeWordService : LifecycleService() {
 
             override fun onPartialCommand(partialText: String) {
                 if (!isMainUiForeground) {
-                    overlay.show("LISTENING...", "", NovaOrbView.OrbState.LISTENING)
+                    overlay.show("LISTENING...", partialText, NovaOrbView.OrbState.LISTENING)
                 }
             }
 

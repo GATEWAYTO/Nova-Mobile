@@ -369,14 +369,37 @@
                 android:textSize="12sp" />
 
             <ImageButton
+                android:id="@+id/btnDictateMic"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_glass_circle_off"
+                android:contentDescription="Dictate into message box"
+                android:padding="9dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_hud_mic"
+                android:tint="@color/nova_cyan_bright" />
+
+            <ImageButton
+                android:id="@+id/btnLiveTalk"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_glass_circle_on"
+                android:contentDescription="Live Talk with AI"
+                android:padding="9dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_action_live_talk" />
+
+            <ImageButton
                 android:id="@+id/btnSend"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="6dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="5dp"
                 android:background="@drawable/bg_glass_circle_on"
                 android:backgroundTint="@color/nova_cyan"
                 android:contentDescription="Send"
-                android:padding="10dp"
+                android:padding="9dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_hud_send" />
         </LinearLayout>

@@ -90,6 +90,21 @@ class ApiKeyStore(context: Context) {
         prefs.edit().remove("sarvam_tts_api_key").apply()
     }
 
+    /** Encrypted numerical PIN stored exclusively inside Android Keystore AES256-GCM EncryptedSharedPreferences. */
+    var unlockPin: String?
+        get() = prefs.getString("encrypted_unlock_pin", null)
+        set(value) {
+            val digits = value?.filter { it.isDigit() }?.take(12).orEmpty()
+            if (digits.isEmpty()) prefs.edit().remove("encrypted_unlock_pin").apply()
+            else prefs.edit().putString("encrypted_unlock_pin", digits).apply()
+        }
+
+    fun hasUnlockPin(): Boolean = !unlockPin.isNullOrBlank()
+
+    fun clearUnlockPin() {
+        prefs.edit().remove("encrypted_unlock_pin").apply()
+    }
+
     fun importFromText(rawText: String): ImportSummary {
         val parsed = ApiKeyParser.parse(rawText)
         val addedCounts = LinkedHashMap<ApiProvider, Int>()

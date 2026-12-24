@@ -84,6 +84,18 @@ class NovaTtsManager(
         } catch (_: Exception) {}
     }
 
+    private fun resolveSpeechAudioAttributes(): AudioAttributes {
+        val usage = if (prefs.blindAccessibleMode || prefs.useAccessibilityAudioStream) {
+            AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY
+        } else {
+            AudioAttributes.USAGE_ASSISTANT
+        }
+        return AudioAttributes.Builder()
+            .setUsage(usage)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+
     fun speak(text: String) {
         val clean = sanitizeSpokenText(text)
         if (clean.isBlank()) return
@@ -96,6 +108,30 @@ class NovaTtsManager(
                 if (cloudOk) return@launch
             }
             speakLocalPriority(clean)
+        }
+    }
+
+    /** Suspends until offline/cloud playback finishes — used by LiveTalkActivity continuous loop. */
+    suspend fun speakAndAwait(text: String) {
+        val clean = sanitizeSpokenText(text)
+        if (clean.isBlank()) return
+        stopSpeaking()
+        withContext(Dispatchers.IO) {
+            val preferCloud = prefs.voicePriorityMode == "CLOUD_SARVAM" && keyStore.hasSarvamApiKey()
+            if (preferCloud && trySpeakWithSarvam(clean)) {
+                val deadline = System.currentTimeMillis() + 30_000L
+                while (activeMediaPlayer != null && System.currentTimeMillis() < deadline) {
+                    try { kotlinx.coroutines.delay(120L) } catch (_: Exception) { break }
+                }
+                return@withContext
+            }
+            if (sherpaEngine.hasInstalledOfflineVoice()) {
+                val ok = sherpaEngine.speakOffline(clean, prefs.sarvamPace) { notifySpeaking(it) }
+                if (ok) return@withContext
+            }
+            speakWithAndroidTts(clean, TextToSpeech.QUEUE_FLUSH)
+            val estMs = (clean.length * 65L).coerceIn(1200L, 12_000L)
+            try { kotlinx.coroutines.delay(estMs) } catch (_: Exception) {}
         }
     }
 
@@ -184,12 +220,7 @@ class NovaTtsManager(
             activeTempFile = tempFile
 
             val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
+                setAudioAttributes(resolveSpeechAudioAttributes())
                 setDataSource(tempFile.absolutePath)
                 setOnPreparedListener { mp ->
                     notifySpeaking(true)
@@ -227,6 +258,7 @@ class NovaTtsManager(
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             androidTts?.setLanguage(Locale("en", "IN"))
         }
+        try { androidTts?.setAudioAttributes(resolveSpeechAudioAttributes()) } catch (_: Exception) {}
         androidTts?.setSpeechRate(prefs.sarvamPace.coerceIn(0.75f, 1.5f))
         androidTts?.speak(cleanText.take(1500), queueMode, null, UUID.randomUUID().toString())
     }

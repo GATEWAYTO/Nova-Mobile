@@ -104,4 +104,25 @@ class PrefsManager(context: Context) {
     var sarvamLoudness: Float
         get() = prefs.getFloat("sarvam_loudness", 1.0f)
         set(value) = prefs.edit().putFloat("sarvam_loudness", value.coerceIn(0.1f, 2.5f)).apply()
+
+    // v2.4 Assistive & Gemini Notebook settings
+    var accessibilityEnabledOnce: Boolean
+        get() = prefs.getBoolean("accessibility_enabled_once", false)
+        set(value) = prefs.edit().putBoolean("accessibility_enabled_once", value).apply()
+
+    var useAccessibilityAudioStream: Boolean
+        get() = prefs.getBoolean("use_accessibility_audio_stream", false)
+        set(value) = prefs.edit().putBoolean("use_accessibility_audio_stream", value).apply()
+
+    var geminiNotebookName: String
+        get() = prefs.getString("gemini_notebook_name", "Nova Mobile") ?: "Nova Mobile"
+        set(value) = prefs.edit().putString("gemini_notebook_name", value.trim().ifEmpty { "Nova Mobile" }).apply()
+
+    var geminiDedicatedUrl: String
+        get() = prefs.getString("gemini_dedicated_url", "") ?: ""
+        set(value) = prefs.edit().putString("gemini_dedicated_url", value.trim()).apply()
+
+    var autoGeminiNotebookFallback: Boolean
+        get() = prefs.getBoolean("auto_gemini_notebook_fallback", true)
+        set(value) = prefs.edit().putBoolean("auto_gemini_notebook_fallback", value).apply()
 }
