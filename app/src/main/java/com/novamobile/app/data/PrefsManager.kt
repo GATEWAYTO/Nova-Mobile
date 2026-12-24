@@ -82,7 +82,7 @@ class PrefsManager(context: Context) {
         set(value) = prefs.edit().putString("voice_priority_mode", value).apply()
 
     var selectedSherpaVoicePackId: String
-        get() = prefs.getString("selected_sherpa_voice_pack_id", "HINDI_PRATHAM") ?: "HINDI_PRATHAM"
+        get() = prefs.getString("selected_sherpa_voice_pack_id", "HINDI_ROHAN") ?: "HINDI_ROHAN"
         set(value) = prefs.edit().putString("selected_sherpa_voice_pack_id", value).apply()
 
     var sarvamModel: String

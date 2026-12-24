@@ -13,8 +13,8 @@ android {
         applicationId = "com.novamobile.app"
         minSdk = 28
         targetSdk = 34
-        versionCode = 21
-        versionName = "2.1.0"
+        versionCode = 22
+        versionName = "2.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -104,6 +104,7 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
+            pickFirsts += listOf("**/libc++_shared.so")
         }
     }
 }

@@ -24,6 +24,7 @@ import com.novamobile.app.keys.ApiKeyImportDialog
 import com.novamobile.app.ui.PermissionManager
 import com.novamobile.app.ui.SystemMonitor
 import com.novamobile.app.voice.MicLevelTester
+import com.novamobile.app.voice.SherpaVoicePackOption
 import com.novamobile.app.voice.VoskModelDownloader
 import com.novamobile.app.voice.VoskModelOption
 import kotlinx.coroutines.Job
@@ -57,6 +58,11 @@ class SetupWizardActivity : AppCompatActivity() {
     private lateinit var pbMicLevel: ProgressBar
     private lateinit var btnTestMic: Button
     private lateinit var tvMicStatus: TextView
+    private lateinit var spWizardSherpaVoice: Spinner
+    private lateinit var pbWizardSherpaDownload: ProgressBar
+    private lateinit var tvWizardSherpaStatus: TextView
+    private lateinit var btnWizardDownloadSherpa: Button
+    private lateinit var btnWizardTestSherpa: Button
     private lateinit var tvWizardKeysSummary: TextView
     private lateinit var btnFinishWizard: Button
 
@@ -66,10 +72,12 @@ class SetupWizardActivity : AppCompatActivity() {
     private var requestedAccessibilityInChain = false
     private var modelDownloadJob: Job? = null
     private var voskDownloadJob: Job? = null
+    private var sherpaDownloadJob: Job? = null
     private var pendingKeyEditText: EditText? = null
 
     private val localModelOptions = LocalAiModelOption.values()
     private val voskModelOptions = VoskModelOption.values()
+    private val sherpaVoiceOptions = SherpaVoicePackOption.values()
 
     private val runtimePermLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refreshPermissionChecks()
@@ -108,6 +116,11 @@ class SetupWizardActivity : AppCompatActivity() {
         spVoskModel = findViewById(R.id.spVoskModel)
         pbVoskDownload = findViewById(R.id.pbVoskDownload); tvVoskStatus = findViewById(R.id.tvVoskStatus); btnDownloadVosk = findViewById(R.id.btnDownloadVosk)
         pbMicLevel = findViewById(R.id.pbMicLevel); btnTestMic = findViewById(R.id.btnTestMic); tvMicStatus = findViewById(R.id.tvMicStatus)
+        spWizardSherpaVoice = findViewById(R.id.spWizardSherpaVoice)
+        pbWizardSherpaDownload = findViewById(R.id.pbWizardSherpaDownload)
+        tvWizardSherpaStatus = findViewById(R.id.tvWizardSherpaStatus)
+        btnWizardDownloadSherpa = findViewById(R.id.btnWizardDownloadSherpa)
+        btnWizardTestSherpa = findViewById(R.id.btnWizardTestSherpa)
         tvWizardKeysSummary = findViewById(R.id.tvWizardKeysSummary); btnFinishWizard = findViewById(R.id.btnFinishWizard)
     }
 
@@ -148,6 +161,34 @@ class SetupWizardActivity : AppCompatActivity() {
                 prefs.selectedVoskModelId = voskModelOptions[position].name
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val sherpaAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, sherpaVoiceOptions.map { it.displayName })
+        sherpaAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spWizardSherpaVoice.adapter = sherpaAdapter
+        val savedSherpaIdx = sherpaVoiceOptions.indexOfFirst { it.name == prefs.selectedSherpaVoicePackId }.coerceAtLeast(0)
+        spWizardSherpaVoice.setSelection(savedSherpaIdx)
+        spWizardSherpaVoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val chosen = sherpaVoiceOptions[position]
+                prefs.selectedSherpaVoicePackId = chosen.name
+                refreshWizardSherpaStatus(chosen)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun refreshWizardSherpaStatus(option: SherpaVoicePackOption) {
+        val app = application as NovaApplication
+        val installed = app.ttsManager.sherpaEngine.getPackManager().findInstalledPackDir(option)
+        if (installed != null) {
+            pbWizardSherpaDownload.progress = 100
+            tvWizardSherpaStatus.text = "Installed & Verified: ${option.folderName}"
+            btnWizardDownloadSherpa.text = "Voice Ready"
+        } else {
+            pbWizardSherpaDownload.progress = 0
+            tvWizardSherpaStatus.text = "Not downloaded yet (${option.approxSizeMb} MB, ${option.minRamHint})."
+            btnWizardDownloadSherpa.text = "Download Voice"
         }
     }
 
@@ -214,6 +255,46 @@ class SetupWizardActivity : AppCompatActivity() {
             }
         }
 
+        btnWizardDownloadSherpa.setOnClickListener {
+            val selected = sherpaVoiceOptions[spWizardSherpaVoice.selectedItemPosition.coerceIn(sherpaVoiceOptions.indices)]
+            if (sherpaDownloadJob?.isActive == true) {
+                sherpaDownloadJob?.cancel()
+                btnWizardDownloadSherpa.text = "Download Voice"
+                tvWizardSherpaStatus.text = "Voice download cancelled."
+                return@setOnClickListener
+            }
+            prefs.selectedSherpaVoicePackId = selected.name
+            btnWizardDownloadSherpa.text = "Cancel"
+            pbWizardSherpaDownload.progress = 0
+            tvWizardSherpaStatus.text = "Starting download: ${selected.folderName}..."
+            sherpaDownloadJob = lifecycleScope.launch {
+                val res = app.ttsManager.sherpaEngine.getPackManager().downloadAndInstallPack(selected) { pct, msg ->
+                    runOnUiThread {
+                        pbWizardSherpaDownload.progress = pct
+                        tvWizardSherpaStatus.text = msg
+                    }
+                }
+                if (res.isSuccess) {
+                    app.ttsManager.unloadOfflineTts()
+                    refreshWizardSherpaStatus(selected)
+                    Toast.makeText(this@SetupWizardActivity, "Offline Hindi voice verified & ready!", Toast.LENGTH_SHORT).show()
+                } else {
+                    btnWizardDownloadSherpa.text = "Download Voice"
+                    tvWizardSherpaStatus.text = "Voice download failed: ${res.exceptionOrNull()?.message}"
+                }
+            }
+        }
+
+        btnWizardTestSherpa.setOnClickListener {
+            val selected = sherpaVoiceOptions[spWizardSherpaVoice.selectedItemPosition.coerceIn(sherpaVoiceOptions.indices)]
+            prefs.selectedSherpaVoicePackId = selected.name
+            tvWizardSherpaStatus.text = "Testing offline neural voice..."
+            lifecycleScope.launch {
+                val msg = app.ttsManager.testLocalVoice("नमस्ते! मैं नोवा मोबाइल हूँ। Your offline voice is working.")
+                tvWizardSherpaStatus.text = msg
+            }
+        }
+
         findViewById<Button>(R.id.btnWizardImportKeys).setOnClickListener {
             ApiKeyImportDialog.show(this, app.apiKeyStore,
                 onPickTxtFileRequested = { targetEt -> pendingKeyEditText = targetEt; txtFilePicker.launch(arrayOf("text/plain", "text/*", "*/*")) },
@@ -259,6 +340,7 @@ class SetupWizardActivity : AppCompatActivity() {
         val installedVosk = voskDownloader.findInstalledModelDir()
         if (installedVosk != null) { pbVoskDownload.progress = 100; tvVoskStatus.text = "Installed offline: ${installedVosk.name}" }
         else tvVoskStatus.text = "No offline Vosk model installed yet."
+        refreshWizardSherpaStatus(sherpaVoiceOptions[spWizardSherpaVoice.selectedItemPosition.coerceIn(sherpaVoiceOptions.indices)])
         tvWizardKeysSummary.text = app.apiKeyStore.getSummaryText()
     }
 

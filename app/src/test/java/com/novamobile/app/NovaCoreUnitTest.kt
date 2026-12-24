@@ -241,7 +241,7 @@ class NovaCoreUnitTest {
     @Test
     fun v21SherpaAndSarvamVoiceStack_validatesProperly() {
         assertTrue(SherpaVoicePackOption.values().size >= 5)
-        assertEquals(SherpaVoicePackOption.HINDI_PRATHAM, SherpaVoicePackOption.fromId("UNKNOWN"))
+        assertEquals(SherpaVoicePackOption.HINDI_ROHAN, SherpaVoicePackOption.fromId("UNKNOWN"))
 
         val chunks = SherpaTtsEngine.splitIntoSpokenSentences("नमस्ते! आपका Wi-Fi ON हो गया है। Battery is 80 percent.", 40)
         assertTrue(chunks.size >= 2)

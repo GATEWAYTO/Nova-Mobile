@@ -15,8 +15,9 @@ import java.io.File
 
 /**
  * On-device neural TTS runner powered by Sherpa-ONNX (Piper VITS Hindi/English & Kokoro-82M).
- * Lazy-loads the selected pack on demand, streams float PCM via AudioTrack, and releases
- * native memory immediately on TRIM_MEMORY_RUNNING_LOW for 2 GB RAM devices.
+ * Lazy-loads the selected pack on demand, verifies espeak-ng-data/phontab, streams float PCM
+ * via AudioTrack, exposes clear diagnostics on failure, and releases native memory on
+ * TRIM_MEMORY_RUNNING_LOW for 2 GB RAM devices.
  */
 class SherpaTtsEngine(private val context: Context) {
 
@@ -28,6 +29,8 @@ class SherpaTtsEngine(private val context: Context) {
     @Volatile private var loadedOption: SherpaVoicePackOption? = null
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var cancelled = false
+    @Volatile var lastError: String? = null
+        private set
 
     fun hasInstalledOfflineVoice(): Boolean = packManager.findAnyInstalledPack() != null
 
@@ -65,7 +68,12 @@ class SherpaTtsEngine(private val context: Context) {
         speed: Float = 1.0f,
         onStateChanged: ((Boolean) -> Unit)? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        val pair = packManager.findAnyInstalledPack() ?: return@withContext false
+        lastError = null
+        val pair = packManager.findAnyInstalledPack()
+        if (pair == null) {
+            lastError = "No verified offline voice pack installed (download on Setup screen or Settings)."
+            return@withContext false
+        }
         val (option, modelDir) = pair
 
         cancelled = false
@@ -73,7 +81,10 @@ class SherpaTtsEngine(private val context: Context) {
         val safeSpeed = speed.coerceIn(0.6f, 1.8f)
 
         val chunks = splitIntoSpokenSentences(text, maxChunkChars = 220)
-        if (chunks.isEmpty()) return@withContext false
+        if (chunks.isEmpty()) {
+            lastError = "Nothing to speak."
+            return@withContext false
+        }
 
         onStateChanged?.invoke(true)
         var spokeAny = false
@@ -85,11 +96,16 @@ class SherpaTtsEngine(private val context: Context) {
                     sid = option.defaultSpeakerId,
                     speed = safeSpeed
                 )
-                if (cancelled || audio.samples.isEmpty()) continue
+                if (cancelled) break
+                if (audio.samples.isEmpty()) {
+                    lastError = "Sherpa-ONNX returned 0 audio samples for chunk."
+                    continue
+                }
                 playFloatPcm(audio.samples, audio.sampleRate)
                 spokeAny = true
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            lastError = "${t.javaClass.simpleName}: ${t.message}"
             return@withContext false
         } finally {
             onStateChanged?.invoke(false)
@@ -105,11 +121,24 @@ class SherpaTtsEngine(private val context: Context) {
             try { activeTts?.release() } catch (_: Exception) {}
             activeTts = null
 
-            val onnxFile = dir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx") } ?: return null
+            val onnxFile = dir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx") }
+            if (onnxFile == null) {
+                lastError = "Missing .onnx model file in ${dir.name}"
+                return null
+            }
             val tokensFile = File(dir, "tokens.txt")
-            if (!tokensFile.exists()) return null
+            if (!tokensFile.exists()) {
+                lastError = "Missing tokens.txt in ${dir.name}"
+                return null
+            }
             val espeakDir = File(dir, "espeak-ng-data")
-            val dataDirStr = if (espeakDir.exists() && espeakDir.isDirectory) espeakDir.absolutePath else ""
+            if (!File(espeakDir, "phontab").exists()) {
+                lastError = "Incomplete espeak-ng-data in ${dir.name}. Delete and re-download the voice pack."
+                return null
+            }
+
+            // Preload onnxruntime before sherpa-onnx-jni for maximum Android linker reliability
+            try { System.loadLibrary("onnxruntime") } catch (_: Throwable) {}
 
             val modelConfig = when (option.architecture) {
                 SherpaVoiceArchitecture.VITS_PIPER -> {
@@ -119,7 +148,7 @@ class SherpaTtsEngine(private val context: Context) {
                             model = onnxFile.absolutePath,
                             lexicon = if (lexiconFile.exists()) lexiconFile.absolutePath else "",
                             tokens = tokensFile.absolutePath,
-                            dataDir = dataDirStr
+                            dataDir = espeakDir.absolutePath
                         ),
                         numThreads = 2,
                         debug = false,
@@ -129,7 +158,10 @@ class SherpaTtsEngine(private val context: Context) {
 
                 SherpaVoiceArchitecture.KOKORO -> {
                     val voicesFile = File(dir, "voices.bin")
-                    if (!voicesFile.exists()) return null
+                    if (!voicesFile.exists()) {
+                        lastError = "Missing voices.bin in ${dir.name}"
+                        return null
+                    }
                     val lexicons = listOf("lexicon-us-en.txt", "lexicon-gb-en.txt", "lexicon-zh.txt")
                         .map { File(dir, it) }
                         .filter { it.exists() }
@@ -139,7 +171,7 @@ class SherpaTtsEngine(private val context: Context) {
                             model = onnxFile.absolutePath,
                             voices = voicesFile.absolutePath,
                             tokens = tokensFile.absolutePath,
-                            dataDir = dataDirStr,
+                            dataDir = espeakDir.absolutePath,
                             lexicon = lexicons
                         ),
                         numThreads = 2,
@@ -154,8 +186,10 @@ class SherpaTtsEngine(private val context: Context) {
                 activeTts = created
                 loadedFolderPath = dir.absolutePath
                 loadedOption = option
+                lastError = null
                 created
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                lastError = "${t.javaClass.simpleName}: ${t.message}"
                 null
             }
         }

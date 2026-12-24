@@ -64,28 +64,32 @@ class VoskWakeWordEngine(private val context: Context) {
                     return AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
                 }
 
-                recorder = createRecorder()
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                val initialRec = createRecorder()
+                recorder = initialRec
+                if (initialRec.state != AudioRecord.STATE_INITIALIZED) {
                     listener.onEngineError("AudioRecord initialization failed")
                     return@launch
                 }
 
-                recorder.startRecording()
+                initialRec.startRecording()
                 val pcmBuffer = ShortArray(2048)
                 var consecutiveErrors = 0
 
                 while (isActive && isListening) {
-                    val read = (recorder?.read(pcmBuffer, 0, pcmBuffer.size) ?: -1)
+                    val activeRec = recorder ?: break
+                    val read = activeRec.read(pcmBuffer, 0, pcmBuffer.size)
                     if (read <= 0) {
                         consecutiveErrors++
                         if (consecutiveErrors >= 8) {
-                            try { recorder?.stop() } catch (_: Exception) {}
-                            try { recorder?.release() } catch (_: Exception) {}
+                            try { activeRec.stop() } catch (_: Exception) {}
+                            try { activeRec.release() } catch (_: Exception) {}
+                            recorder = null
                             delay(600L)
                             if (!isActive || !isListening) break
-                            recorder = createRecorder()
-                            if (recorder.state == AudioRecord.STATE_INITIALIZED) {
-                                recorder.startRecording()
+                            val freshRec = createRecorder()
+                            recorder = freshRec
+                            if (freshRec.state == AudioRecord.STATE_INITIALIZED) {
+                                freshRec.startRecording()
                                 consecutiveErrors = 0
                             } else {
                                 delay(1200L)

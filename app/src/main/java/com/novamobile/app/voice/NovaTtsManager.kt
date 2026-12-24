@@ -119,8 +119,13 @@ class NovaTtsManager(
                 return "PASS (Offline Neural): Spoke via $pack"
             }
         }
+        val err = sherpaEngine.lastError
         speakWithAndroidTts(clean, TextToSpeech.QUEUE_FLUSH)
-        return "Using Android Built-In Offline TTS (download a Sherpa-ONNX pack above for neural Hindi/English voice)."
+        return if (!err.isNullOrBlank()) {
+            "Sherpa failed ($err) — fell back to Android TTS."
+        } else {
+            "Using Android Built-In Offline TTS (download a Sherpa-ONNX pack above for neural Hindi/English voice)."
+        }
     }
 
     suspend fun testSarvamCloudVoice(sampleText: String): String {
