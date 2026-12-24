@@ -172,7 +172,6 @@ class SherpaTtsEngine(private val context: Context) {
                             voices = voicesFile.absolutePath,
                             tokens = tokensFile.absolutePath,
                             dataDir = espeakDir.absolutePath,
-                            lexicon = lexicons
                         ),
                         numThreads = 2,
                         debug = false,
