@@ -4,14 +4,13 @@ import java.util.Locale
 
 /**
  * Dual-language offline wake-word matcher for "Wake Up" and "Uth Jao".
- * Supports English, Romanized Hinglish, and Hindi Devanagari transcripts from both
- * Indian English and Hindi Vosk packs.
+ * Expanded phonetic/partial variants so shouted or noisy captures still trigger reliably.
  */
 object WakeWordMatcher {
     data class MatchResult(val triggered: Boolean, val trailingCommand: String = "")
 
     private val WAKE_PHRASE_REGEX = Regex(
-        """(?i)(?:^|\s)(wake\s*up|wakeup|वेक\s*अप|वैक\s*अप|uth\s*jao|uthjao|ooth\s*jao|oot\s*jao|utho|उठ\s*जाओ|उठजाओ|उठो)(?:\s+(.+))?$"""
+        """(?i)(?:^|\s)(wake\s*up|wakeup|wake\s*ap|wek\s*up|wekap|wait\s*up|wake\s*of|वेक\s*अप|वैक\s*अप|वेकअप|uth\s*jao|uthjao|ooth\s*jao|oot\s*jao|ut\s*jao|utho|ut\s*ho|utha\s*jao|उठ\s*जाओ|उठजाओ|उठो|उथ\s*जाओ)(?:\s+(.+))?$"""
     )
 
     fun matchStrict(transcript: String): MatchResult {

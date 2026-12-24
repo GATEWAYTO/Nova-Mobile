@@ -14,17 +14,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * On-device neural TTS runner powered by Sherpa-ONNX (Piper VITS Hindi/English & Kokoro-82M).
- * Streams an entire reply phrase-by-phrase through ONE persistent AudioTrack so speech sounds
- * natural, never clips the end of a phrase, and never stops halfway through a long reply.
- */
 class SherpaTtsEngine(private val context: Context) {
 
-    data class SpokenPhrase(
-        val text: String,
-        val pauseAfterMs: Int
-    )
+    data class SpokenPhrase(val text: String, val pauseAfterMs: Int)
 
     private val packManager = SherpaVoicePackManager(context)
     private val lock = Any()
@@ -38,7 +30,6 @@ class SherpaTtsEngine(private val context: Context) {
         private set
 
     fun hasInstalledOfflineVoice(): Boolean = packManager.findAnyInstalledPack() != null
-
     fun getPackManager(): SherpaVoicePackManager = packManager
 
     fun stopPlayback() {
@@ -48,9 +39,7 @@ class SherpaTtsEngine(private val context: Context) {
         if (track != null) {
             try {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                    track.flush()
-                    track.stop()
+                    track.pause(); track.flush(); track.stop()
                 }
             } catch (_: Exception) {
             } finally {
@@ -63,9 +52,7 @@ class SherpaTtsEngine(private val context: Context) {
         stopPlayback()
         synchronized(lock) {
             try { activeTts?.release() } catch (_: Exception) {}
-            activeTts = null
-            loadedFolderPath = null
-            loadedOption = null
+            activeTts = null; loadedFolderPath = null; loadedOption = null
         }
     }
 
@@ -78,11 +65,10 @@ class SherpaTtsEngine(private val context: Context) {
         val myGen = generation.incrementAndGet()
         val pair = packManager.findAnyInstalledPack()
         if (pair == null) {
-            lastError = "No verified offline voice pack installed (download on Setup screen or Settings)."
+            lastError = "No verified offline voice pack installed."
             return@withContext false
         }
         val (option, modelDir) = pair
-
         val tts = ensureLoaded(option, modelDir) ?: return@withContext false
         val safeSpeed = speed.coerceIn(0.6f, 1.8f)
 
@@ -101,32 +87,22 @@ class SherpaTtsEngine(private val context: Context) {
         try {
             for (phrase in phrases) {
                 if (generation.get() != myGen) break
-
                 val speakable = phrase.text.trim()
                 if (speakable.isEmpty() || speakable.none { it.isLetterOrDigit() }) continue
 
                 val audio = try {
-                    tts.generate(
-                        text = speakable,
-                        sid = option.defaultSpeakerId,
-                        speed = safeSpeed
-                    )
+                    tts.generate(text = speakable, sid = option.defaultSpeakerId, speed = safeSpeed)
                 } catch (t: Throwable) {
                     lastError = "${t.javaClass.simpleName}: ${t.message}"
                     continue
                 }
-
                 if (generation.get() != myGen) break
-                if (audio.samples.isEmpty()) {
-                    continue // Skip empty phrase and keep reading the rest of the reply
-                }
+                if (audio.samples.isEmpty()) continue
 
                 if (track == null || sampleRate != audio.sampleRate) {
-                    // Drain and close old track only if sample rate actually changed
                     if (track != null) {
                         drainAndRelease(track, totalFramesWritten, sampleRate, myGen)
-                        track = null
-                        totalFramesWritten = 0L
+                        track = null; totalFramesWritten = 0L
                     }
                     sampleRate = audio.sampleRate.coerceIn(8000, 48000)
                     track = createStreamingTrack(sampleRate)
@@ -138,14 +114,12 @@ class SherpaTtsEngine(private val context: Context) {
                 totalFramesWritten += written
                 if (written > 0) spokeAny = true
 
-                // Add a natural phrase/sentence breath pause into the SAME continuous stream
                 if (generation.get() == myGen && phrase.pauseAfterMs > 0) {
                     val silenceFrames = ((sampleRate * phrase.pauseAfterMs) / 1000).coerceIn(256, sampleRate)
                     totalFramesWritten += writeAllFloatPcm(track, FloatArray(silenceFrames), myGen)
                 }
             }
 
-            // Wait for the final phrase in the hardware buffer to finish speaking completely
             val finalTrack = track
             if (finalTrack != null && generation.get() == myGen && totalFramesWritten > 0L) {
                 val tailFrames = (sampleRate * 0.16f).toInt().coerceAtLeast(1024)
@@ -168,11 +142,8 @@ class SherpaTtsEngine(private val context: Context) {
 
     private fun createStreamingTrack(sampleRate: Int): AudioTrack {
         val minBufBytes = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT
+            sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT
         ).coerceAtLeast(8192)
-        // Use a larger buffer so next phrase generation never starves playback
         val bufferBytes = maxOf(minBufBytes * 3, sampleRate * 4 / 2)
         return AudioTrack.Builder()
             .setAudioAttributes(
@@ -198,11 +169,7 @@ class SherpaTtsEngine(private val context: Context) {
         val step = 2048
         while (offset < samples.size && generation.get() == myGen) {
             val count = minOf(step, samples.size - offset)
-            val written = try {
-                track.write(samples, offset, count, AudioTrack.WRITE_BLOCKING)
-            } catch (_: Exception) {
-                break
-            }
+            val written = try { track.write(samples, offset, count, AudioTrack.WRITE_BLOCKING) } catch (_: Exception) { break }
             if (written <= 0) break
             offset += written
         }
@@ -213,11 +180,7 @@ class SherpaTtsEngine(private val context: Context) {
         val maxWaitMs = ((expectedFrames * 1000L) / sampleRate.coerceAtLeast(8000)) + 2000L
         val deadline = System.currentTimeMillis() + maxWaitMs.coerceAtMost(30_000L)
         while (generation.get() == myGen && System.currentTimeMillis() < deadline) {
-            val head = try {
-                track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-            } catch (_: Exception) {
-                break
-            }
+            val head = try { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL } catch (_: Exception) { break }
             if (head >= expectedFrames - 128L) break
             try { Thread.sleep(25L) } catch (_: InterruptedException) { break }
         }
@@ -232,26 +195,18 @@ class SherpaTtsEngine(private val context: Context) {
 
     private fun ensureLoaded(option: SherpaVoicePackOption, dir: File): OfflineTts? {
         synchronized(lock) {
-            if (activeTts != null && loadedFolderPath == dir.absolutePath && loadedOption == option) {
-                return activeTts
-            }
+            if (activeTts != null && loadedFolderPath == dir.absolutePath && loadedOption == option) return activeTts
             try { activeTts?.release() } catch (_: Exception) {}
             activeTts = null
 
-            val onnxFile = dir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx") }
-            if (onnxFile == null) {
-                lastError = "Missing .onnx model file in ${dir.name}"
-                return null
+            val onnxFile = dir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx") } ?: run {
+                lastError = "Missing .onnx model file in ${dir.name}"; return null
             }
             val tokensFile = File(dir, "tokens.txt")
-            if (!tokensFile.exists()) {
-                lastError = "Missing tokens.txt in ${dir.name}"
-                return null
-            }
+            if (!tokensFile.exists()) { lastError = "Missing tokens.txt in ${dir.name}"; return null }
             val espeakDir = File(dir, "espeak-ng-data")
             if (!File(espeakDir, "phontab").exists()) {
-                lastError = "Incomplete espeak-ng-data in ${dir.name}. Delete and re-download the voice pack."
-                return null
+                lastError = "Incomplete espeak-ng-data in ${dir.name}. Delete and re-download."; return null
             }
 
             try { System.loadLibrary("onnxruntime") } catch (_: Throwable) {}
@@ -266,18 +221,12 @@ class SherpaTtsEngine(private val context: Context) {
                             tokens = tokensFile.absolutePath,
                             dataDir = espeakDir.absolutePath
                         ),
-                        numThreads = 2,
-                        debug = false,
-                        provider = "cpu"
+                        numThreads = 2, debug = false, provider = "cpu"
                     )
                 }
-
                 SherpaVoiceArchitecture.KOKORO -> {
                     val voicesFile = File(dir, "voices.bin")
-                    if (!voicesFile.exists()) {
-                        lastError = "Missing voices.bin in ${dir.name}"
-                        return null
-                    }
+                    if (!voicesFile.exists()) { lastError = "Missing voices.bin in ${dir.name}"; return null }
                     OfflineTtsModelConfig(
                         kokoro = OfflineTtsKokoroModelConfig(
                             model = onnxFile.absolutePath,
@@ -285,19 +234,14 @@ class SherpaTtsEngine(private val context: Context) {
                             tokens = tokensFile.absolutePath,
                             dataDir = espeakDir.absolutePath
                         ),
-                        numThreads = 2,
-                        debug = false,
-                        provider = "cpu"
+                        numThreads = 2, debug = false, provider = "cpu"
                     )
                 }
             }
 
             return try {
                 val created = OfflineTts(assetManager = null, config = OfflineTtsConfig(model = modelConfig))
-                activeTts = created
-                loadedFolderPath = dir.absolutePath
-                loadedOption = option
-                lastError = null
+                activeTts = created; loadedFolderPath = dir.absolutePath; loadedOption = option; lastError = null
                 created
             } catch (t: Throwable) {
                 lastError = "${t.javaClass.simpleName}: ${t.message}"
@@ -309,12 +253,9 @@ class SherpaTtsEngine(private val context: Context) {
     companion object {
         private const val MAX_PHRASE_CHARS = 90
 
-        /**
-         * Splits text into natural spoken phrases (breaking at sentences, newlines, commas,
-         * semicolons, and spaces — never mid-word) with tuned breath pauses.
-         */
         fun splitIntoNaturalPhrases(text: String): List<SpokenPhrase> {
             val cleaned = text
+                .replace(Regex("```[\\s\\S]*?```"), " ")
                 .replace(Regex("[*_`#~()\\[\\]{}<>\"']+"), " ")
                 .replace(Regex("[॥|]+"), ". ")
                 .replace(Regex("\\n+"), ". ")
@@ -326,46 +267,34 @@ class SherpaTtsEngine(private val context: Context) {
 
             val sentences = cleaned.split(Regex("(?<=[.!?।])\\s+"))
             val out = mutableListOf<SpokenPhrase>()
-
             for (rawSentence in sentences) {
                 val sentence = rawSentence.trim()
                 if (sentence.isEmpty()) continue
-
                 if (sentence.length <= MAX_PHRASE_CHARS) {
                     out.add(SpokenPhrase(sentence, pauseAfterMs = 200))
                     continue
                 }
-
-                // Split long sentences at natural clause boundaries (commas, colons, semicolons, dashes)
                 val clauses = sentence.split(Regex("(?<=[,;:])\\s+|\\s+[—–-]\\s+"))
                 val buffer = StringBuilder()
                 for ((idx, rawClause) in clauses.withIndex()) {
                     val clause = rawClause.trim()
                     if (clause.isEmpty()) continue
                     val isLast = (idx == clauses.lastIndex)
-
                     if (clause.length > MAX_PHRASE_CHARS) {
-                        if (buffer.isNotEmpty()) {
-                            out.add(SpokenPhrase(buffer.toString().trim(), pauseAfterMs = 95))
-                            buffer.clear()
-                        }
+                        if (buffer.isNotEmpty()) { out.add(SpokenPhrase(buffer.toString().trim(), pauseAfterMs = 95)); buffer.clear() }
                         val wordChunks = wrapByWords(clause, MAX_PHRASE_CHARS)
                         wordChunks.forEachIndexed { wIdx, wChunk ->
                             val lastWordChunk = isLast && (wIdx == wordChunks.lastIndex)
                             out.add(SpokenPhrase(wChunk, pauseAfterMs = if (lastWordChunk) 200 else 75))
                         }
                     } else if (buffer.isNotEmpty() && buffer.length + clause.length + 1 > MAX_PHRASE_CHARS) {
-                        out.add(SpokenPhrase(buffer.toString().trim(), pauseAfterMs = 95))
-                        buffer.clear()
-                        buffer.append(clause)
+                        out.add(SpokenPhrase(buffer.toString().trim(), pauseAfterMs = 95)); buffer.clear(); buffer.append(clause)
                     } else {
                         if (buffer.isNotEmpty()) buffer.append(' ')
                         buffer.append(clause)
                     }
                 }
-                if (buffer.isNotEmpty()) {
-                    out.add(SpokenPhrase(buffer.toString().trim(), pauseAfterMs = 200))
-                }
+                if (buffer.isNotEmpty()) out.add(SpokenPhrase(buffer.toString().trim(), pauseAfterMs = 200))
             }
             return out
         }
@@ -376,37 +305,27 @@ class SherpaTtsEngine(private val context: Context) {
             val cur = StringBuilder()
             var i = 0
             while (i < word.length) {
-                val ch = word[i]
-                cur.append(ch)
-                i++
-                // Keep Devanagari vowel signs / halant / combining marks attached to their base char
+                cur.append(word[i]); i++
                 while (i < word.length && (
                         Character.getType(word[i]) == Character.NON_SPACING_MARK.toInt() ||
                         Character.getType(word[i]) == Character.COMBINING_SPACING_MARK.toInt() ||
                         Character.getType(word[i]) == Character.ENCLOSING_MARK.toInt()
                     )
-                ) {
-                    cur.append(word[i])
-                    i++
-                }
-                if (cur.length >= maxWordChars) {
-                    parts.add(cur.toString())
-                    cur.clear()
-                }
+                ) { cur.append(word[i]); i++ }
+                if (cur.length >= maxWordChars) { parts.add(cur.toString()); cur.clear() }
             }
             if (cur.isNotEmpty()) parts.add(cur.toString())
             return parts
         }
 
         private fun wrapByWords(text: String, maxChars: Int): List<String> {
-            val rawWords = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val words = rawWords.flatMap { splitLongWordSafely(it, maxWordChars = minOf(48, maxChars)) }
+            val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+                .flatMap { splitLongWordSafely(it, maxWordChars = minOf(48, maxChars)) }
             val result = mutableListOf<String>()
             val line = StringBuilder()
             for (word in words) {
                 if (line.isNotEmpty() && line.length + word.length + 1 > maxChars) {
-                    result.add(line.toString())
-                    line.clear()
+                    result.add(line.toString()); line.clear()
                 }
                 if (line.isNotEmpty()) line.append(' ')
                 line.append(word)
@@ -415,28 +334,19 @@ class SherpaTtsEngine(private val context: Context) {
             return result
         }
 
-        // Preserved for unit-test compatibility
         fun splitIntoSpokenSentences(text: String, maxChunkChars: Int = 220): List<String> {
-            val cleaned = text.replace(Regex("[*_`#]"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-                .take(6000)
+            val cleaned = text.replace(Regex("[*_`#]"), " ").replace(Regex("\\s+"), " ").trim().take(6000)
             if (cleaned.isEmpty()) return emptyList()
             val rawParts = cleaned.split(Regex("(?<=[.!?।])\\s+"))
             val result = mutableListOf<String>()
             val current = StringBuilder()
             for (part in rawParts) {
-                val p = part.trim()
-                if (p.isEmpty()) continue
+                val p = part.trim(); if (p.isEmpty()) continue
                 if (current.isNotEmpty() && current.length + p.length + 1 > maxChunkChars) {
-                    result.add(current.toString().trim())
-                    current.clear()
+                    result.add(current.toString().trim()); current.clear()
                 }
                 if (p.length > maxChunkChars) {
-                    if (current.isNotEmpty()) {
-                        result.add(current.toString().trim())
-                        current.clear()
-                    }
+                    if (current.isNotEmpty()) { result.add(current.toString().trim()); current.clear() }
                     result.addAll(wrapByWords(p, maxChunkChars))
                 } else {
                     if (current.isNotEmpty()) current.append(' ')

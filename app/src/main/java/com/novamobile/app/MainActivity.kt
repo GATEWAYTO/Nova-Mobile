@@ -189,6 +189,7 @@ class MainActivity : AppCompatActivity() {
         val app = application as NovaApplication
         chatAdapter = ChatAdapter(
             onPhotoClick = { openPhotoViewer(it) },
+            onSpeakClick = { msg -> app.ttsManager.speak(msg.content) },
             onCopyClick = { copyTextToClipboard(it) },
             onSaveMessageClick = { msg -> saveMessageAsFile(msg) },
             onSavePdfClick = { msg -> saveMessageAsPdf(msg) },

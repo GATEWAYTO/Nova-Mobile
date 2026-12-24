@@ -43,8 +43,27 @@ class NovaWakeWordService : LifecycleService() {
     private lateinit var overlay: FloatingVoiceOverlay
     private lateinit var prefs: PrefsManager
 
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NovaMobile:WakeWordMic").apply {
+                setReferenceCounted(false)
+                acquire(60 * 60 * 1000L)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseWakeLock() {
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        wakeLock = null
+    }
+
     override fun onCreate() {
         super.onCreate()
+        acquireWakeLock()
         voskEngine = VoskWakeWordEngine(this)
         voskDownloader = VoskModelDownloader(this)
         overlay = FloatingVoiceOverlay(this)
@@ -152,6 +171,7 @@ class NovaWakeWordService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock()
         isRunning = false
         voskEngine.stop()
         overlay.hide()
