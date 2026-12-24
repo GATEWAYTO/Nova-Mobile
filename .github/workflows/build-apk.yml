@@ -36,9 +36,9 @@ jobs:
           rm -rf app/src/main/cpp/llama.cpp
           git clone --depth 1 https://github.com/ggml-org/llama.cpp.git app/src/main/cpp/llama.cpp
 
-      - name: Download official Sherpa-ONNX v2.0.4 Android arm64-v8a libs & Kotlin TTS API
+      - name: Download official Sherpa-ONNX v1.10.46 Android arm64-v8a libs & Kotlin TTS API
         run: |
-          SHERPA_VER="v2.0.4"
+          SHERPA_VER="v1.10.46"
           TMP_SHERPA="$RUNNER_TEMP/sherpa_android"
           rm -rf "$TMP_SHERPA"
           mkdir -p "$TMP_SHERPA" app/src/main/jniLibs/arm64-v8a app/src/main/java/com/k2fsa/sherpa/onnx
