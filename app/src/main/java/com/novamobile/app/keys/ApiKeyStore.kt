@@ -65,6 +65,21 @@ class ApiKeyStore(context: Context) {
         get() = prefs.getString("cf_account_id", null)
         set(value) = prefs.edit().putString("cf_account_id", value?.trim()).apply()
 
+    var gmailAddress: String?
+        get() = prefs.getString("gmail_smtp_address", null)
+        set(value) = prefs.edit().putString("gmail_smtp_address", value?.trim()).apply()
+
+    var gmailAppPassword: String?
+        get() = prefs.getString("gmail_smtp_app_password", null)
+        set(value) = prefs.edit().putString("gmail_smtp_app_password", value?.replace(" ", "")?.trim()).apply()
+
+    fun hasGmailSmtpConfig(): Boolean =
+        !gmailAddress.isNullOrBlank() && !gmailAppPassword.isNullOrBlank()
+
+    fun clearGmailSmtp() {
+        prefs.edit().remove("gmail_smtp_address").remove("gmail_smtp_app_password").apply()
+    }
+
     fun importFromText(rawText: String): ImportSummary {
         val parsed = ApiKeyParser.parse(rawText)
         val addedCounts = LinkedHashMap<ApiProvider, Int>()

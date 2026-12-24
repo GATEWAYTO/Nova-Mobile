@@ -7,6 +7,12 @@ import com.novamobile.app.data.HistoryMemoryRecall
 import com.novamobile.app.data.LocalAiModelOption
 import com.novamobile.app.voice.VoskModelOption
 import com.novamobile.app.files.GeneratedFileParser
+import com.novamobile.app.automation.MultiStepAgentDetector
+import com.novamobile.app.automation.SmtpEmailSender
+import com.novamobile.app.automation.VoiceAgentController
+import com.novamobile.app.files.ZipArchiveBuilder
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
 import com.novamobile.app.keys.ApiKeyParser
 import com.novamobile.app.keys.ApiProvider
 import com.novamobile.app.visual.ScreenExplainDetector
@@ -160,5 +166,63 @@ class NovaCoreUnitTest {
         assertFalse(GeneratedFileParser.wantsPdfGeneration("explain this pdf"))
         assertTrue(LocalAiModelOption.values().size >= 4)
         assertTrue(VoskModelOption.values().size >= 6)
+        assertTrue(GeneratedFileParser.wantsZipGeneration("generate one zip.zip file having HTML, CSS for a web page"))
+        assertEquals("zip.zip", GeneratedFileParser.extractRequestedFilename("generate one zip.zip file having HTML, CSS"))
+        assertEquals("solar system", VisualExplainerDetector.extractTopic("generate a pdf on solar system with pictures and table"))
+
+        val webReply = "Here is your page:\n```html:index.html\n<h1>Hello</h1>\n```\n```css:style.css\nbody { color: cyan; }\n```"
+        val webFiles = GeneratedFileParser.extractFiles(webReply, "generate zip.zip having HTML, CSS", forceSaveAsFile = true, maxFiles = 12)
+        assertEquals(2, webFiles.size)
+        assertEquals("index.html", webFiles[0].fileName)
+        assertEquals("style.css", webFiles[1].fileName)
+
+        val zipBytes = ZipArchiveBuilder.createZipBytes(webFiles)
+        val entryNames = mutableListOf<String>()
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            var e = zis.nextEntry
+            while (e != null) {
+                entryNames.add(e.name)
+                zis.closeEntry()
+                e = zis.nextEntry
+            }
+        }
+        assertTrue(entryNames.contains("index.html"))
+        assertTrue(entryNames.contains("style.css"))
+    }
+
+    @Test
+    fun v2VoiceAgentAndEmailDetectors_workAccurately() {
+        assertTrue(MultiStepAgentDetector.isReadScreenQuery("read my screen"))
+        assertTrue(MultiStepAgentDetector.isReadScreenQuery("screen padho"))
+        assertFalse(MultiStepAgentDetector.isReadScreenQuery("read my notes"))
+
+        assertTrue(MultiStepAgentDetector.isEmailCommand("write an email to boss@company.com and send it"))
+        assertEquals("boss@company.com", MultiStepAgentDetector.extractEmailAddress("send email to boss@company.com about leave"))
+        assertFalse(MultiStepAgentDetector.isEmailCommand("what is email"))
+
+        assertTrue(MultiStepAgentDetector.isMultiStepPhoneTask("open YouTube, search for latest song, and play that"))
+        assertTrue(MultiStepAgentDetector.isMultiStepPhoneTask("send WhatsApp message to Rahul saying hello"))
+        assertTrue(MultiStepAgentDetector.isMultiStepPhoneTask("message Priya on Instagram saying hi"))
+        assertTrue(MultiStepAgentDetector.isMultiStepPhoneTask("open Snapchat and message Aman"))
+        assertFalse(MultiStepAgentDetector.isMultiStepPhoneTask("generate calculator.py"))
+        assertFalse(MultiStepAgentDetector.isMultiStepPhoneTask("generate zip.zip with html and css"))
+
+        assertTrue(MultiStepAgentDetector.isConfirmReply("yes"))
+        assertTrue(MultiStepAgentDetector.isConfirmReply("haan"))
+        assertTrue(MultiStepAgentDetector.isCancelReply("cancel"))
+        assertTrue(MultiStepAgentDetector.isRiskyLabel("Send message"))
+        assertEquals("com.whatsapp", MultiStepAgentDetector.resolveAppPackage("open whatsapp")?.second)
+
+        val parsed = VoiceAgentController.parseAgentAction(
+            """{"action":"type","target":4,"text":"latest song","speak":"Typing latest song"}"""
+        )
+        assertEquals("type", parsed?.action)
+        assertEquals(4, parsed?.target)
+        assertEquals("latest song", parsed?.text)
+
+        val mime = SmtpEmailSender.buildMimePayload("a@gmail.com", "b@gmail.com", "नमस्ते Subject", "Hello body 🚀")
+        assertTrue(mime.contains("=?UTF-8?B?"))
+        assertTrue(mime.contains("Content-Transfer-Encoding: base64"))
+        assertTrue(mime.endsWith("\r\n.\r\n"))
     }
 }

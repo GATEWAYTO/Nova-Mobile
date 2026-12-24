@@ -1,8 +1,10 @@
 package com.novamobile.app.ai
 
 import android.content.Context
+import com.novamobile.app.automation.MultiStepAgentDetector
 import com.novamobile.app.automation.NovaAccessibilityService
 import com.novamobile.app.automation.PhoneAutomationEngine
+import com.novamobile.app.automation.VoiceAgentController
 import com.novamobile.app.data.ChatMessage
 import com.novamobile.app.data.HistoryMemoryRecall
 import com.novamobile.app.data.NovaDatabaseHelper
@@ -12,6 +14,7 @@ import com.novamobile.app.files.FileStorageManager
 import com.novamobile.app.files.GeneratedFile
 import com.novamobile.app.files.GeneratedFileParser
 import com.novamobile.app.files.PdfDocumentGenerator
+import com.novamobile.app.files.ZipArchiveBuilder
 import com.novamobile.app.keys.ApiKeyStore
 import com.novamobile.app.visual.ScreenExplainDetector
 import com.novamobile.app.visual.VisualExplainerDetector
@@ -32,7 +35,8 @@ class AiOrchestrator(
     private val automationEngine: PhoneAutomationEngine,
     private val photoFetcher: WebPhotoFetcher,
     private val fileStorage: FileStorageManager,
-    private val pdfGenerator: PdfDocumentGenerator
+    private val pdfGenerator: PdfDocumentGenerator,
+    private val voiceAgent: VoiceAgentController
 ) {
     private val prefs = PrefsManager(context)
 
@@ -44,6 +48,12 @@ class AiOrchestrator(
         onStatusUpdate: ((String) -> Unit)? = null,
         onPartialUpdate: (String) -> Unit
     ): AiResponse = coroutineScope {
+        // 0. Pending voice/text confirmation for risky actions (Send Email / WhatsApp / Tap Send)
+        if (attachedDoc == null && voiceAgent.hasPendingConfirmation()) {
+            val confirmRes = voiceAgent.handleConfirmationReply(userQuery, onStatusUpdate)
+            if (confirmRes != null) return@coroutineScope confirmRes
+        }
+
         // 0a. Quick command to export full chat history as a .txt file
         if (attachedDoc == null && GeneratedFileParser.isChatExportCommand(userQuery)) {
             val saved = withContext(Dispatchers.IO) {
@@ -63,7 +73,23 @@ class AiOrchestrator(
             return@coroutineScope captureAndExplainScreen(userQuery, onBeforeScreenshot, onStatusUpdate)
         }
 
-        // 1. Offline phone utilities (only when no document is attached)
+        // 1. Offline Screen Reader for blind & accessible users ("read my screen", "screen padho")
+        if (attachedDoc == null && MultiStepAgentDetector.isReadScreenQuery(userQuery)) {
+            val service = NovaAccessibilityService.instance
+            if (service != null) {
+                onBeforeScreenshot?.invoke()
+                delay(180L)
+                val screenText = service.readScreenText()
+                return@coroutineScope AiResponse(text = screenText, providerLabel = "Screen Reader (Offline)")
+            }
+            return@coroutineScope AiResponse(
+                text = "Turn on 'Nova Hands-Free Automation' in Android Settings → Accessibility so Nova can read your screen aloud offline.",
+                providerLabel = "Accessibility Needed",
+                isCorrupted = true
+            )
+        }
+
+        // 1a. Offline single-step phone utilities (flashlight, battery, timers, notes, open single app, call)
         if (attachedDoc == null) {
             val autoReply = automationEngine.tryHandleCommand(userQuery)
             if (autoReply != null) {
@@ -71,7 +97,21 @@ class AiOrchestrator(
             }
         }
 
+        // 1b. Automatic Email drafting + Gmail SMTP send / handoff
+        if (attachedDoc == null && MultiStepAgentDetector.isEmailCommand(userQuery)) {
+            return@coroutineScope voiceAgent.handleEmailRequest(userQuery, onStatusUpdate)
+        }
+
+        // 1c. Multi-step Phone Control Agent (YouTube, WhatsApp, Instagram, Snapchat, etc.)
+        // Automatically overrides Local AI (LOC) mode to use Cloud API key when enabled!
+        if (attachedDoc == null && prefs.autoCloudAgentOverride && MultiStepAgentDetector.isMultiStepPhoneTask(userQuery)) {
+            onBeforeScreenshot?.invoke()
+            onStatusUpdate?.invoke("Multi-step task → Cloud AI Agent Override...")
+            return@coroutineScope voiceAgent.runMultiStepGoal(userQuery, onStatusUpdate)
+        }
+
         val wantsPdf = GeneratedFileParser.wantsPdfGeneration(userQuery)
+        val wantsZip = !wantsPdf && GeneratedFileParser.wantsZipGeneration(userQuery)
 
         // 1a. Pasted or uploaded image handling (Vision AI + optional PDF embedding)
         if (attachedDoc != null && attachedDoc.isImage && attachedDoc.base64Jpeg != null) {
@@ -91,8 +131,17 @@ class AiOrchestrator(
             if (wantsPdf && !baseAi.isCorrupted) {
                 onStatusUpdate?.invoke("Building PDF with picture...")
                 val localImgs = listOfNotNull(attachedDoc.localImagePath)
-                val pdfTitle = userQuery.take(48).ifBlank { attachedDoc.fileName }
-                val pdfBytes = pdfGenerator.generatePdfBytes(pdfTitle, baseAi.text, localImgs, emptyList())
+                val fallbackWebPhotos = if (localImgs.isEmpty()) {
+                    val topic = VisualExplainerDetector.extractTopic(userQuery)
+                    if (topic.isNotBlank()) photoFetcher.fetchPhotosForTopic(topic) else emptyList()
+                } else emptyList()
+                val pdfTitle = VisualExplainerDetector.extractTopic(userQuery).ifBlank { attachedDoc.fileName }
+                val pdfBytes = pdfGenerator.generatePdfBytes(
+                    title = pdfTitle.replaceFirstChar { it.uppercase() },
+                    bodyText = baseAi.text,
+                    localImagePaths = localImgs,
+                    webPhotos = fallbackWebPhotos
+                )
                 if (pdfBytes.isSuccess) {
                     val fileName = GeneratedFileParser.extractRequestedFilename(userQuery)
                         ?: "nova_report_${System.currentTimeMillis() % 100000}.pdf"
@@ -123,9 +172,9 @@ class AiOrchestrator(
             return@coroutineScope attachGeneratedFilesIfAny(finalRes, userQuery)
         }
 
-        val wantsFile = !wantsPdf && GeneratedFileParser.wantsFileGeneration(userQuery)
+        val wantsFile = !wantsPdf && !wantsZip && GeneratedFileParser.wantsFileGeneration(userQuery)
         val shouldFetchWebPhotos = prefs.visualModeForced || wantsPdf ||
-            (attachedDoc == null && !wantsFile && VisualExplainerDetector.shouldFetchVisuals(userQuery))
+            (attachedDoc == null && !wantsFile && !wantsZip && VisualExplainerDetector.shouldFetchVisuals(userQuery))
 
         val visualDeferred = if (shouldFetchWebPhotos) {
             val topic = VisualExplainerDetector.extractTopic(userQuery)
@@ -140,13 +189,18 @@ class AiOrchestrator(
         } else emptyList()
         val memoryBlock = HistoryMemoryRecall.formatMemoryBlock(recalledMemories, maxCharsPerMsg = 160)
 
-        val fileInstruction = if (wantsFile) {
-            val reqName = GeneratedFileParser.extractRequestedFilename(userQuery)
-            val hint = if (reqName != null) "Use ```lang:$reqName as the fenced code block header." else "Wrap the complete file contents in a fenced code block with filename (e.g. ```python:script.py or ```txt:notes.txt)."
-            "\n\nFILE GENERATION: The user wants a downloadable file. $hint Include the complete runnable content without omitting parts."
-        } else ""
+        val fileInstruction = when {
+            wantsZip -> "\n\nZIP PROJECT GENERATION: The user wants a downloadable .zip archive containing multiple files (such as index.html, style.css, script.js). Output EACH file in its own fenced code block with the exact filename in the header (for example:\n```html:index.html\n...\n```\n```css:style.css\n...\n```). Include complete, working code for every file."
+            wantsPdf -> "\n\nPDF DOCUMENT FORMAT: Write a well-structured report with clear headings (## Section), concise bullet points, and standard Markdown tables (| Column 1 | Column 2 |) for any comparisons, specs, or schedules. Do not write placeholder text like 'Picture 2'."
+            wantsFile -> {
+                val reqName = GeneratedFileParser.extractRequestedFilename(userQuery)
+                val hint = if (reqName != null) "Use ```lang:$reqName as the fenced code block header." else "Wrap the complete file contents in a fenced code block with filename (e.g. ```python:script.py or ```txt:notes.txt)."
+                "\n\nFILE GENERATION: The user wants a downloadable file. $hint Include the complete runnable content without omitting parts."
+            }
+            else -> ""
+        }
 
-        val systemPrompt = buildSystemPrompt(prefs.quickAnswerMode && attachedDoc == null && !wantsFile) +
+        val systemPrompt = buildSystemPrompt(prefs.quickAnswerMode && attachedDoc == null && !wantsFile && !wantsPdf && !wantsZip) +
             memoryBlock + fileInstruction
 
         // Build effective query including uploaded TXT/PY/PDF extracted content safely sized per backend
@@ -155,13 +209,17 @@ class AiOrchestrator(
         val localUserMsg = if (attachedDoc != null) buildDocPrompt(attachedDoc, userQuery, localCharCap) else userQuery
 
         val cloudMaxTokens = when {
+            wantsZip -> 2048
             wantsFile -> 1536
+            wantsPdf -> 1400
             attachedDoc != null -> 900
             prefs.quickAnswerMode -> 256
             else -> 512
         }
         val localMaxTokens = when {
+            wantsZip -> 768
             wantsFile -> 512
+            wantsPdf -> 512
             attachedDoc != null -> 384
             prefs.quickAnswerMode -> 256
             else -> 512
@@ -201,6 +259,25 @@ class AiOrchestrator(
                 val finalName = if (rawName.endsWith(".pdf", true)) rawName else "${rawName.substringBeforeLast('.')}.pdf"
                 val savedPdf = withContext(Dispatchers.IO) { fileStorage.saveBinaryFile(finalName, pdfBytes.getOrThrow()) }
                 return@coroutineScope aiRes.copy(photos = photos, files = listOf(savedPdf))
+            }
+        }
+        if (wantsZip && !aiRes.isCorrupted && aiRes.text.isNotBlank()) {
+            onStatusUpdate?.invoke("Packaging ZIP archive...")
+            val extracted = GeneratedFileParser.extractFiles(
+                aiText = aiRes.text,
+                userQuery = userQuery,
+                forceSaveAsFile = true,
+                maxFiles = 12
+            )
+            if (extracted.isNotEmpty()) {
+                val rawZipName = GeneratedFileParser.extractRequestedFilename(userQuery)
+                    ?.let { if (it.endsWith(".zip", true)) it else "${it.substringBeforeLast('.')}.zip" }
+                    ?: "nova_bundle_${System.currentTimeMillis() % 100000}.zip"
+                val savedZip = withContext(Dispatchers.IO) {
+                    val zipBytes = ZipArchiveBuilder.createZipBytes(extracted)
+                    fileStorage.saveBinaryFile(rawZipName, zipBytes)
+                }
+                return@coroutineScope aiRes.copy(photos = photos, files = listOf(savedZip))
             }
         }
         attachGeneratedFilesIfAny(aiRes.copy(photos = photos), userQuery)

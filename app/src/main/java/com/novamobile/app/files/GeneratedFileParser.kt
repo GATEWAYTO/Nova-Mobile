@@ -15,7 +15,7 @@ object GeneratedFileParser {
     private val SUPPORTED_EXTENSIONS = setOf(
         "txt", "py", "md", "html", "htm", "css", "js", "ts", "json", "csv",
         "xml", "kt", "java", "cpp", "c", "h", "sh", "bat", "sql", "yaml", "yml",
-        "ini", "env", "log", "pdf"
+        "ini", "env", "log", "pdf", "zip"
     )
 
     private val LANG_TO_EXT = mapOf(
@@ -41,7 +41,7 @@ object GeneratedFileParser {
     )
 
     private val EXPLICIT_FILENAME_REGEX = Regex(
-        """(?i)\b([A-Za-z0-9][A-Za-z0-9_\-.]{0,48}\.(?:txt|py|md|html|htm|css|js|ts|json|csv|xml|kt|java|cpp|c|h|sh|bat|sql|yaml|yml|ini|env|log))\b"""
+        """(?i)\b([A-Za-z0-9][A-Za-z0-9_\-.]{0,48}\.(?:txt|py|md|html|htm|css|js|ts|json|csv|xml|kt|java|cpp|c|h|sh|bat|sql|yaml|yml|ini|env|log|pdf|zip))\b"""
     )
 
     private val FENCED_BLOCK_REGEX = Regex(
@@ -112,6 +112,7 @@ object GeneratedFileParser {
             "json" -> "application/json"
             "xml" -> "text/xml"
             "pdf" -> "application/pdf"
+            "zip" -> "application/zip"
             else -> "text/plain" // safe for FileProvider viewers; MediaStore uses octet-stream for non-.txt
         }
     }
@@ -121,8 +122,24 @@ object GeneratedFileParser {
         return when (ext) {
             "txt" -> "text/plain"
             "pdf" -> "application/pdf"
+            "zip" -> "application/zip"
             else -> "application/octet-stream"
         }
+    }
+
+    fun wantsZipGeneration(userQuery: String): Boolean {
+        val lower = userQuery.lowercase(Locale.ROOT)
+        return (lower.contains(".zip") || Regex("""\bzip\b""").containsMatchIn(lower)) && (
+            lower.contains("generate") ||
+                lower.contains("create") ||
+                lower.contains("make") ||
+                lower.contains("build") ||
+                lower.contains("give") ||
+                lower.contains("package") ||
+                lower.contains("bundle") ||
+                lower.contains("banao") ||
+                lower.contains("bana")
+            )
     }
 
     fun wantsPdfGeneration(userQuery: String): Boolean {
@@ -146,10 +163,20 @@ object GeneratedFileParser {
      * - Avoids duplicates and ignores tiny inline shell hints unless user requested a file
      * - If user explicitly asked for a .txt/.md file and there is no code fence, saves the full text cleanly
      */
-    fun extractFiles(aiText: String, userQuery: String, forceSaveAsFile: Boolean = false): List<PendingGeneratedFile> {
+    fun extractFiles(
+        aiText: String,
+        userQuery: String,
+        forceSaveAsFile: Boolean = false,
+        maxFiles: Int = 5
+    ): List<PendingGeneratedFile> {
         val results = mutableListOf<PendingGeneratedFile>()
         val usedNames = HashSet<String>()
-        val userRequestedName = extractRequestedFilename(userQuery)
+        val rawRequested = extractRequestedFilename(userQuery)
+        val userRequestedName = if (rawRequested?.endsWith(".zip", true) == true || rawRequested?.endsWith(".pdf", true) == true) {
+            null
+        } else {
+            rawRequested
+        }
         val userWantsFile = forceSaveAsFile || wantsFileGeneration(userQuery)
 
         val matches = FENCED_BLOCK_REGEX.findAll(aiText).toList()
@@ -223,7 +250,7 @@ object GeneratedFileParser {
             results.add(PendingGeneratedFile(cleanName, aiText.trim() + "\n", mimeTypeForFile(cleanName)))
         }
 
-        return results.take(5)
+        return results.take(maxFiles)
     }
 
     private fun parseFenceInfo(info: String): Pair<String?, String> {

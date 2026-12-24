@@ -143,7 +143,7 @@ class NovaWakeWordService : LifecycleService() {
             }
             overlay.show("NOVA", response.text, NovaOrbView.OrbState.SPEAKING)
             overlay.updatePhotos(response.photos)
-            if (prefs.speakReplies) {
+            if (prefs.speakReplies || prefs.blindAccessibleMode) {
                 app.ttsManager.speak(response.text)
             }
             val hideDelay = if (response.photos.isNotEmpty() || response.text.length > 140) 16000L else 11000L

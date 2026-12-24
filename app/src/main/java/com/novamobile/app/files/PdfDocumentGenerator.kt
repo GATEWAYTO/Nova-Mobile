@@ -21,16 +21,17 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Generates multi-page A4 PDF documents with formatted text AND embedded pictures
- * (either pasted/attached user photos or auto-fetched web diagrams/photos).
- * Uses Android's native PdfDocument + StaticLayout so English, Hindi (Devanagari),
- * and Hinglish render cleanly with low RAM usage.
+ * Generates multi-page A4 PDF documents with:
+ * - Styled cockpit header & page numbers
+ * - Headings (# / ## / ###), bullet lists, and wrapped paragraphs (English, Hindi, Hinglish)
+ * - Real bordered Markdown tables (shaded header row, alternating zebra rows, 1pt cell grid)
+ * - Embedded scaled pictures (pasted/uploaded local images + web diagrams/photos with fallback URL)
  */
 class PdfDocumentGenerator(private val context: Context) {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -42,8 +43,8 @@ class PdfDocumentGenerator(private val context: Context) {
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         val pdf = PdfDocument()
         try {
-            val pageW = 595 // A4 width in PostScript points
-            val pageH = 842 // A4 height in PostScript points
+            val pageW = 595
+            val pageH = 842
             val margin = 40f
             val contentW = (pageW - margin * 2).toInt()
 
@@ -58,9 +59,30 @@ class PdfDocumentGenerator(private val context: Context) {
                 color = Color.parseColor("#93C5FD")
                 textSize = 9.5f
             }
+            val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#0F172A")
+                textSize = 13.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#111827")
-                textSize = 11.5f
+                textSize = 11f
+            }
+            val tableHeaderPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 10f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val tableCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 9.5f
+            }
+            val tableHeaderBgPaint = Paint().apply { color = Color.parseColor("#0F172A") }
+            val tableZebraPaint = Paint().apply { color = Color.parseColor("#F1F5F9") }
+            val tableBorderPaint = Paint().apply {
+                color = Color.parseColor("#64748B")
+                style = Paint.Style.STROKE
+                strokeWidth = 0.9f
             }
             val captionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#4B5563")
@@ -77,7 +99,6 @@ class PdfDocumentGenerator(private val context: Context) {
             var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
             var canvas = page.canvas
 
-            // Draw sleek dark cockpit header band on Page 1
             canvas.drawRect(0f, 0f, pageW.toFloat(), 74f, headerBgPaint)
             canvas.drawLine(0f, 74f, pageW.toFloat(), 74f, accentPaint)
             canvas.drawText(title.take(54), margin, 36f, titlePaint)
@@ -95,64 +116,172 @@ class PdfDocumentGenerator(private val context: Context) {
                 curY = margin
             }
 
-            // 1. Render body paragraphs with clean wrapping & page breaks
-            val cleanBody = bodyText
+            fun drawTableRow(cells: List<String>, isHeader: Boolean, rowIndex: Int, colCount: Int) {
+                val cellPad = 6f
+                val colW = contentW.toFloat() / colCount
+                val textW = (colW - cellPad * 2f).toInt().coerceAtLeast(24)
+                val paintToUse = if (isHeader) tableHeaderPaint else tableCellPaint
+
+                val layouts = (0 until colCount).map { idx ->
+                    val txt = cells.getOrNull(idx)?.trim().orEmpty()
+                    StaticLayout.Builder.obtain(txt, 0, txt.length, paintToUse, textW)
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setLineSpacing(2f, 1.0f)
+                        .build()
+                }
+                val rowH = (layouts.maxOfOrNull { it.height } ?: 14) + cellPad * 2f
+                if (curY + rowH > maxY) nextPage()
+
+                val rowRect = RectF(margin, curY, margin + contentW, curY + rowH)
+                if (isHeader) {
+                    canvas.drawRect(rowRect, tableHeaderBgPaint)
+                } else if (rowIndex % 2 == 1) {
+                    canvas.drawRect(rowRect, tableZebraPaint)
+                }
+
+                for (c in 0 until colCount) {
+                    val left = margin + c * colW
+                    val cellRect = RectF(left, curY, left + colW, curY + rowH)
+                    canvas.drawRect(cellRect, tableBorderPaint)
+                    canvas.save()
+                    canvas.translate(left + cellPad, curY + cellPad)
+                    layouts[c].draw(canvas)
+                    canvas.restore()
+                }
+                curY += rowH
+            }
+
+            // 1. Render headings, Markdown tables, bullets, and paragraphs
+            val lines = bodyText
                 .replace(Regex("""```[a-zA-Z0-9_.:-]*\n?"""), "")
                 .replace("**", "")
                 .trim()
+                .lines()
 
-            for (para in cleanBody.split("\n")) {
-                val trimmed = para.trim()
+            var i = 0
+            while (i < lines.size) {
+                val trimmed = lines[i].trim()
                 if (trimmed.isEmpty()) {
                     curY += 8f
                     if (curY > maxY) nextPage()
+                    i++
                     continue
                 }
+
+                // Markdown Table Block (| Col 1 | Col 2 |)
+                if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+                    val tableRows = mutableListOf<List<String>>()
+                    while (i < lines.size) {
+                        val tLine = lines[i].trim()
+                        if (!tLine.startsWith("|") || !tLine.endsWith("|")) break
+                        val isSeparator = tLine.replace("|", "").replace("-", "").replace(":", "").trim().isEmpty()
+                        if (!isSeparator) {
+                            val cols = tLine.trim('|').split("|").map { it.trim() }
+                            tableRows.add(cols)
+                        }
+                        i++
+                    }
+                    if (tableRows.isNotEmpty()) {
+                        val colCount = tableRows.maxOf { it.size }.coerceAtLeast(1)
+                        curY += 4f
+                        tableRows.forEachIndexed { rIdx, rowCells ->
+                            drawTableRow(rowCells, isHeader = (rIdx == 0), rowIndex = rIdx, colCount = colCount)
+                        }
+                        curY += 10f
+                    }
+                    continue
+                }
+
+                // Markdown Headings (# / ## / ###)
+                if (trimmed.startsWith("#")) {
+                    val hText = trimmed.trimStart('#').trim()
+                    if (hText.isNotBlank()) {
+                        curY += 4f
+                        val hLayout = StaticLayout.Builder
+                            .obtain(hText, 0, hText.length, headingPaint, contentW)
+                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                            .build()
+                        if (curY + hLayout.height + 6f > maxY) nextPage()
+                        canvas.save()
+                        canvas.translate(margin, curY)
+                        hLayout.draw(canvas)
+                        canvas.restore()
+                        curY += hLayout.height + 2f
+                        canvas.drawLine(margin, curY, margin + contentW, curY, tableBorderPaint)
+                        curY += 6f
+                    }
+                    i++
+                    continue
+                }
+
+                // Normal paragraph or bullet item
+                val displayLine = if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+                    "• " + trimmed.substring(2).trim()
+                } else {
+                    trimmed
+                }
+
                 val layout = StaticLayout.Builder
-                    .obtain(trimmed, 0, trimmed.length, bodyPaint, contentW)
+                    .obtain(displayLine, 0, displayLine.length, bodyPaint, contentW)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setLineSpacing(3f, 1.0f)
                     .build()
-
-                if (curY + layout.height > maxY) {
-                    nextPage()
-                }
+                if (curY + layout.height > maxY) nextPage()
                 canvas.save()
                 canvas.translate(margin, curY)
                 layout.draw(canvas)
                 canvas.restore()
                 curY += layout.height + 6f
+                i++
             }
 
-            // 2. Embed local pasted/attached images first, then up to 3 web diagrams/photos
-            val imageSources = mutableListOf<Pair<Bitmap, String>>()
-            for (path in localImagePaths.take(2)) {
-                decodeLocalBitmap(path, 900)?.let { bmp ->
+            // 2. Embed local pasted images + web photos (with fallback fullUrl & visible error notes)
+            val imageSources = mutableListOf<Pair<Bitmap?, String>>()
+            for (path in localImagePaths.take(3)) {
+                val bmp = decodeLocalBitmap(path, 960)
+                if (bmp != null) {
                     imageSources.add(bmp to "Attached image")
+                } else {
+                    imageSources.add(null to "[Image could not be loaded: ${File(path).name}]")
                 }
             }
             for (photo in webPhotos.take(3)) {
-                downloadWebBitmap(photo.thumbUrl.ifBlank { photo.fullUrl }, 800)?.let { bmp ->
-                    val cap = photo.title.ifBlank { photo.caption }.take(90)
+                val bmp = downloadWebBitmap(photo.thumbUrl, 840)
+                    ?: if (photo.fullUrl != photo.thumbUrl) downloadWebBitmap(photo.fullUrl, 840) else null
+                val cap = photo.title.ifBlank { photo.caption }.take(90)
+                if (bmp != null) {
                     imageSources.add(bmp to cap)
+                } else {
+                    imageSources.add(null to "[Image failed to download: $cap]")
                 }
             }
 
             for ((bmp, caption) in imageSources) {
+                if (bmp == null) {
+                    val errLayout = StaticLayout.Builder
+                        .obtain(caption, 0, caption.length, captionPaint, contentW)
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                        .build()
+                    if (curY + errLayout.height > maxY) nextPage()
+                    canvas.save()
+                    canvas.translate(margin, curY)
+                    errLayout.draw(canvas)
+                    canvas.restore()
+                    curY += errLayout.height + 8f
+                    continue
+                }
                 try {
                     val maxImgW = contentW.toFloat()
-                    val maxImgH = 240f
+                    val maxImgH = 260f
                     val ratio = minOf(maxImgW / bmp.width.toFloat(), maxImgH / bmp.height.toFloat(), 1f)
                     val drawW = bmp.width * ratio
                     val drawH = bmp.height * ratio
-
-                    if (curY + drawH + 34f > maxY) {
-                        nextPage()
-                    }
+                    if (curY + drawH + 34f > maxY) nextPage()
 
                     val left = margin + (maxImgW - drawW) / 2f
                     val dest = RectF(left, curY, left + drawW, curY + drawH)
                     canvas.drawBitmap(bmp, null, dest, null)
+                    canvas.drawRect(dest, tableBorderPaint)
                     curY += drawH + 6f
 
                     if (caption.isNotBlank()) {
@@ -165,8 +294,6 @@ class PdfDocumentGenerator(private val context: Context) {
                         capLayout.draw(canvas)
                         canvas.restore()
                         curY += capLayout.height + 12f
-                    } else {
-                        curY += 10f
                     }
                 } finally {
                     if (!bmp.isRecycled) bmp.recycle()
@@ -189,7 +316,7 @@ class PdfDocumentGenerator(private val context: Context) {
     private fun decodeLocalBitmap(path: String, maxDim: Int): Bitmap? {
         return try {
             val f = File(path)
-            if (!f.exists()) return null
+            if (!f.exists() || f.length() == 0L) return null
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, opts)
             var sample = 1
@@ -208,7 +335,7 @@ class PdfDocumentGenerator(private val context: Context) {
         return try {
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "NovaMobile/1.0 (Android)")
+                .header("User-Agent", "NovaMobile/1.0 (Android; contact@novamobile.local)")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null

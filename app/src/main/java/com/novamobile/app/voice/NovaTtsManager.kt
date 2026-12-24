@@ -29,7 +29,11 @@ class NovaTtsManager(context: Context) {
     }
 
     fun setSpeakingListener(listener: (Boolean) -> Unit) { onSpeakingStateChanged = listener }
+
     fun playWakeChime() = playTone(ToneGenerator.TONE_PROP_ACK, 120)
+    fun playStepTick() = playTone(ToneGenerator.TONE_PROP_BEEP, 70)
+    fun playSuccessChime() = playTone(ToneGenerator.TONE_PROP_BEEP2, 160)
+    fun playErrorTone() = playTone(ToneGenerator.TONE_PROP_NACK, 200)
 
     private fun playTone(tone: Int, durationMs: Int) {
         try {
@@ -42,15 +46,26 @@ class NovaTtsManager(context: Context) {
     }
 
     fun speak(text: String) {
+        speakInternal(text, TextToSpeech.QUEUE_FLUSH)
+    }
+
+    fun speakQueued(text: String) {
+        speakInternal(text, TextToSpeech.QUEUE_ADD)
+    }
+
+    private fun speakInternal(text: String, queueMode: Int) {
         if (!ready || text.isBlank()) return
-        val clean = text.replace(Regex("[*_`#]"), " ").replace(Regex("\\s+"), " ").trim().take(1200)
+        val clean = text.replace(Regex("[*_`#]"), " ").replace(Regex("\\s+"), " ").trim().take(1500)
         val locale = if (clean.any { it in '\u0900'..'\u097F' }) Locale("hi", "IN") else Locale("en", "IN")
         val langResult = tts?.setLanguage(locale)
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             tts?.setLanguage(Locale("en", "IN"))
         }
-        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        tts?.speak(clean, queueMode, null, UUID.randomUUID().toString())
     }
 
-    fun stopSpeaking() { try { tts?.stop() } catch (_: Exception) {}; onSpeakingStateChanged?.invoke(false) }
+    fun stopSpeaking() {
+        try { tts?.stop() } catch (_: Exception) {}
+        onSpeakingStateChanged?.invoke(false)
+    }
 }

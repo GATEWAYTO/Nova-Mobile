@@ -59,4 +59,20 @@ class PrefsManager(context: Context) {
     var selectedVoskModelId: String
         get() = prefs.getString("selected_vosk_model_id", "INDIAN_ENGLISH") ?: "INDIAN_ENGLISH"
         set(value) = prefs.edit().putString("selected_vosk_model_id", value).apply()
+
+    var onlineHinglishMic: Boolean
+        get() = prefs.getBoolean("online_hinglish_mic", true)
+        set(value) = prefs.edit().putBoolean("online_hinglish_mic", value).apply()
+
+    var blindAccessibleMode: Boolean
+        get() = prefs.getBoolean("blind_accessible_mode", false)
+        set(value) = prefs.edit().putBoolean("blind_accessible_mode", value).apply()
+
+    var confirmSensitiveActions: Boolean
+        get() = prefs.getBoolean("confirm_sensitive_actions", true)
+        set(value) = prefs.edit().putBoolean("confirm_sensitive_actions", value).apply()
+
+    var autoCloudAgentOverride: Boolean
+        get() = prefs.getBoolean("auto_cloud_agent_override", true)
+        set(value) = prefs.edit().putBoolean("auto_cloud_agent_override", value).apply()
 }

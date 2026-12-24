@@ -170,6 +170,10 @@
             <Switch android:id="@+id/swQuickAnswer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Quick-Answer Mode (short prompt, max 256 tokens)" android:textColor="@color/text_primary" android:textSize="13sp" />
             <Switch android:id="@+id/swExtendedCtx" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Allow n_ctx = 2048 (default 1024 for 2 GB RAM)" android:textColor="@color/text_primary" android:textSize="13sp" />
             <Switch android:id="@+id/swSpeakReplies" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Speak replies aloud (Hindi / Indian English TTS)" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swOnlineHinglishMic" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Online Hinglish Mic (Google STT online, Vosk offline)" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swAutoCloudAgent" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Auto Cloud Override for Multi-Step Phone Control" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swBlindMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Blind / Hands-Free Accessible Mode (Narrate Every Step + Chimes)" android:textColor="@color/text_primary" android:textSize="13sp" />
+            <Switch android:id="@+id/swConfirmSensitive" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Ask Voice Confirmation Before Sending Messages / Emails" android:textColor="@color/text_primary" android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnSaveSettings"
@@ -208,6 +212,105 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card_dark"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:layout_marginBottom="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Auto-Email (Gmail SMTP Background Send)"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Optional: Add your Gmail + 16-char Google App Password (encrypted locally) so Nova can write and automatically send emails."
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
+            <EditText
+                android:id="@+id/etGmailAddress"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input_box"
+                android:hint="yourname@gmail.com"
+                android:inputType="textEmailAddress"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="13sp" />
+
+            <EditText
+                android:id="@+id/etGmailAppPassword"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input_box"
+                android:hint="16-char Google App Password"
+                android:inputType="textPassword"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnSaveGmailSmtp"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:backgroundTint="@color/nova_cyan"
+                    android:text="Save Gmail"
+                    android:textColor="@color/amoled_black"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnTestGmailSmtp"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:backgroundTint="@color/nova_violet"
+                    android:text="Test Send"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnClearGmailSmtp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="42dp"
+                    android:backgroundTint="@color/surface_elevated"
+                    android:text="Clear"
+                    android:textColor="@color/nova_red"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvGmailSmtpStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Status: Not configured (will open Gmail app pre-filled)"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>

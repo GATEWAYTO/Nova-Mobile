@@ -1,19 +1,25 @@
 package com.novamobile.app.automation
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.novamobile.app.data.NovaDatabaseHelper
+import java.net.URLEncoder
 import java.util.Locale
 
 class PhoneAutomationEngine(private val context: Context, private val db: NovaDatabaseHelper) {
@@ -62,15 +68,137 @@ class PhoneAutomationEngine(private val context: Context, private val db: NovaDa
             else "Your saved notes:\n" + notes.take(10).mapIndexed { i, n -> "${i + 1}. ${n.text}" }.joinToString("\n")
         }
         if (lower.contains("clear my notes") || lower.contains("delete all notes")) return "Cleared ${db.clearAllNotes()} saved notes."
-        if (lower == "go home" || lower == "home screen") return if (NovaAccessibilityService.instance?.goHome() == true) "Going to Home screen." else "Enable Nova Accessibility Service first."
-        if (lower == "go back") return if (NovaAccessibilityService.instance?.goBack() == true) "Navigated back." else "Enable Nova Accessibility Service first."
 
-        val openAppMatch = Regex("""^(?:open|launch|start)\s+([a-zA-Z0-9\s.+_-]{2,30})$""").find(lower)
-        if (openAppMatch != null) {
+        if (lower == "go home" || lower == "home screen") {
+            return if (NovaAccessibilityService.instance?.goHome() == true) "Going to Home screen." else "Enable Nova Accessibility Service first."
+        }
+        if (lower == "go back") {
+            return if (NovaAccessibilityService.instance?.goBack() == true) "Navigated back." else "Enable Nova Accessibility Service first."
+        }
+        if (lower == "open notifications" || lower == "show notifications") {
+            return if (NovaAccessibilityService.instance?.openNotifications() == true) "Opened notification shade." else "Enable Nova Accessibility Service first."
+        }
+
+        val callMatch = Regex("""^(?:call|dial|phone)\s+(.{2,36})$""").find(lower)
+        if (callMatch != null && !lower.contains(" and ") && !lower.contains("whatsapp")) {
+            val target = callMatch.groupValues[1].trim()
+            return placeCallOrDial(target)
+        }
+
+        // Only handle simple single-step "open <app>" here; multi-step "open X and ..." goes to VoiceAgentController
+        val openAppMatch = Regex("""^(?:open|launch|start)\s+([a-zA-Z0-9\s.+_-]{2,26})$""").find(lower)
+        if (openAppMatch != null && !MultiStepAgentDetector.isMultiStepPhoneTask(q)) {
             val targetName = openAppMatch.groupValues[1].trim()
-            if (targetName != "nova" && !targetName.startsWith("nova ")) launchAppByName(targetName)?.let { return it }
+            if (targetName != "nova" && !targetName.startsWith("nova ")) {
+                launchAppByName(targetName)?.let { return it }
+            }
         }
         return null
+    }
+
+    fun launchAppByPackageOrName(nameOrPkg: String): String? {
+        val pm = context.packageManager
+        val directIntent = pm.getLaunchIntentForPackage(nameOrPkg.trim())
+        if (directIntent != null) {
+            return try {
+                context.startActivity(directIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "Opening $nameOrPkg."
+            } catch (e: Exception) {
+                "Could not open $nameOrPkg: ${e.message}"
+            }
+        }
+        val mapped = MultiStepAgentDetector.resolveAppPackage(nameOrPkg)
+        if (mapped != null) {
+            val mappedIntent = pm.getLaunchIntentForPackage(mapped.second)
+            if (mappedIntent != null) {
+                return try {
+                    context.startActivity(mappedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Opening ${mapped.first}."
+                } catch (_: Exception) { null }
+            }
+        }
+        return launchAppByName(nameOrPkg)
+    }
+
+    fun lookupContactPhone(contactName: String): String? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        val clean = contactName.trim()
+        if (clean.length < 2) return null
+        return try {
+            val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            context.contentResolver.query(
+                uri,
+                projection,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+                arrayOf("%$clean%"),
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) c.getString(1)?.replace(Regex("""[^0-9+]"""), "") else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun openWhatsAppDeepLink(phoneDigits: String, message: String): Boolean {
+        val cleanPhone = phoneDigits.replace(Regex("""[^0-9]"""), "")
+        if (cleanPhone.length < 7) return false
+        return try {
+            val encodedMsg = URLEncoder.encode(message, "UTF-8")
+            val uri = Uri.parse("https://api.whatsapp.com/send?phone=$cleanPhone&text=$encodedMsg")
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage("com.whatsapp")
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            try {
+                val encodedMsg = URLEncoder.encode(message, "UTF-8")
+                val uri = Uri.parse("https://api.whatsapp.com/send?phone=$cleanPhone&text=$encodedMsg")
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    fun openEmailComposer(to: String, subject: String, body: String): Boolean {
+        return try {
+            val mailto = Uri.parse(
+                "mailto:${Uri.encode(to)}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+            )
+            val intent = Intent(Intent.ACTION_SENDTO, mailto).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Send Email").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun placeCallOrDial(target: String): String {
+        val digits = target.replace(Regex("""[^0-9+]"""), "")
+        val resolvedNumber = if (digits.length >= 6) digits else lookupContactPhone(target)
+        if (resolvedNumber.isNullOrBlank()) {
+            return "Could not find phone number for \"$target\". Grant Contacts permission in Setup Wizard or speak the number."
+        }
+        val canCallDirect = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val action = if (canCallDirect) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        return try {
+            context.startActivity(Intent(action, Uri.parse("tel:$resolvedNumber")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (canCallDirect) "Calling $target ($resolvedNumber)." else "Opened dialer for $target ($resolvedNumber)."
+        } catch (e: Exception) {
+            "Could not start call: ${e.message}"
+        }
     }
 
     private fun setFlashlight(enable: Boolean): String {

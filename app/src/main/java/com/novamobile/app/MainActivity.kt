@@ -470,9 +470,10 @@ class MainActivity : AppCompatActivity() {
             }
             novaOrb.setOrbState(NovaOrbView.OrbState.IDLE)
             tvOrbStatus.text = "STANDBY // SAY OPENNOVA OR TAP ORB"
-            if (prefs.speakReplies && response.text.isNotBlank() && response.files.isEmpty()) {
+            val shouldSpeak = prefs.speakReplies || prefs.blindAccessibleMode
+            if (shouldSpeak && response.text.isNotBlank() && response.files.isEmpty()) {
                 app.ttsManager.speak(response.text)
-            } else if (prefs.speakReplies && response.files.isNotEmpty()) {
+            } else if (shouldSpeak && response.files.isNotEmpty()) {
                 app.ttsManager.speak("File ready: ${response.files.joinToString(", ") { it.name }}")
             }
         }

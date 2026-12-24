@@ -10,6 +10,7 @@ import com.novamobile.app.ai.AiOrchestrator
 import com.novamobile.app.ai.CloudAiClient
 import com.novamobile.app.ai.LocalLlamaEngine
 import com.novamobile.app.automation.PhoneAutomationEngine
+import com.novamobile.app.automation.VoiceAgentController
 import com.novamobile.app.data.NovaDatabaseHelper
 import com.novamobile.app.files.DocumentReader
 import com.novamobile.app.files.FileStorageManager
@@ -28,8 +29,9 @@ class NovaApplication : Application(), ImageLoaderFactory {
     lateinit var fileStorageManager: FileStorageManager; private set
     lateinit var documentReader: DocumentReader; private set
     lateinit var pdfGenerator: PdfDocumentGenerator; private set
-    lateinit var orchestrator: AiOrchestrator; private set
     lateinit var ttsManager: NovaTtsManager; private set
+    lateinit var voiceAgentController: VoiceAgentController; private set
+    lateinit var orchestrator: AiOrchestrator; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -42,11 +44,15 @@ class NovaApplication : Application(), ImageLoaderFactory {
         fileStorageManager = FileStorageManager(this)
         documentReader = DocumentReader(this)
         pdfGenerator = PdfDocumentGenerator(this)
+        ttsManager = NovaTtsManager(this)
+        voiceAgentController = VoiceAgentController(
+            this, cloudClient, localEngine, apiKeyStore, automationEngine, ttsManager
+        )
         orchestrator = AiOrchestrator(
             this, dbHelper, localEngine, cloudClient,
-            apiKeyStore, automationEngine, photoFetcher, fileStorageManager, pdfGenerator
+            apiKeyStore, automationEngine, photoFetcher, fileStorageManager,
+            pdfGenerator, voiceAgentController
         )
-        ttsManager = NovaTtsManager(this)
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
