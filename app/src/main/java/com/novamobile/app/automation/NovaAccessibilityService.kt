@@ -15,8 +15,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
 import com.novamobile.app.NovaApplication
 import com.novamobile.app.data.PrefsManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -80,9 +85,143 @@ class NovaAccessibilityService : AccessibilityService() {
                 else -> null
             }
         }
+
+        private val KNOWN_MEDIA_PACKAGES = setOf(
+            "com.google.android.youtube",
+            "com.spotify.music",
+            "com.google.android.apps.youtube.music"
+        )
+
+        private val MEDIA_STOP_WORDS = setOf(
+            "the", "and", "for", "about", "with", "from", "this", "that",
+            "play", "chalao", "something", "anything", "video", "videos",
+            "song", "songs", "music", "podcast", "podcasts", "audio", "koi",
+            "gaana", "gane", "gana", "mera", "mere", "meri", "some"
+        )
+
+        private val MEDIA_CHROME_LABELS = setOf(
+            "home", "shorts", "subscriptions", "library", "you", "search", "voice search",
+            "clear", "clear query", "navigate up", "back", "more", "more options",
+            "action menu", "menu", "cast", "notifications", "filter", "filters", "all",
+            "videos", "unwatched", "watched", "recently uploaded", "live", "channels",
+            "playlists", "podcasts", "songs", "albums", "artists", "episodes",
+            "top results", "top result", "shuffle", "download", "save", "share",
+            "subscribe", "like", "dislike", "comment", "comments", "create", "settings",
+            "premium", "profile", "close", "dismiss", "cancel", "skip", "ad", "sponsored",
+            "install", "open", "sign in", "log in", "try it free", "play store", "pause",
+            "replay", "next", "previous", "queue", "lyrics", "related"
+        )
+
+        private val MEDIA_CHROME_VIEW_IDS = listOf(
+            "search", "toolbar", "nav", "bottom_bar", "tab_", "menu", "avatar", "ad_",
+            "sponsored", "chip", "filter", "overflow", "more_button", "clear", "voice",
+            "back", "cast", "miniplayer", "mini_player"
+        )
+
+        private val MEDIA_PLAYABLE_VIEW_ID_CUES = listOf(
+            "result", "video", "track", "episode", "row", "title", "card",
+            "play_btn", "play_button", "media_item", "entry", "content"
+        )
+
+        private val TIMESTAMP_ONLY_REGEX = Regex("""^\d{1,2}:\d{2}(?::\d{2})?$""")
+
+        /** Returns true when a media player appears to be actively playing the launched item. */
+        fun isMediaPlaybackAlreadyActive(
+            nodes: List<UiNodeSummary>,
+            packageName: String,
+            screenHeightPx: Int = 0
+        ): Boolean {
+            val isYouTube = packageName == "com.google.android.youtube"
+            val upperThreshold = if (screenHeightPx > 0) (screenHeightPx * 0.78f).toInt() else Int.MAX_VALUE
+            val collapseThreshold = if (screenHeightPx > 0) (screenHeightPx * 0.45f).toInt() else Int.MAX_VALUE
+            return nodes.any { node ->
+                val low = node.label.lowercase(Locale.ROOT).trim()
+                val viewLow = node.viewId.lowercase(Locale.ROOT)
+                when {
+                    low == "pause video" || low == "pause song" || low == "pause track" ||
+                        low == "pause episode" || low == "pause playback" -> true
+                    low == "pause" && node.top < upperThreshold -> true
+                    viewLow.contains("pause_button") && node.top < upperThreshold -> true
+                    isYouTube && (
+                        low == "enter fullscreen" || low == "exit fullscreen" ||
+                            low == "minimize player" || low == "collapse player" ||
+                            (low == "collapse" && node.top < collapseThreshold)
+                        ) -> true
+                    else -> false
+                }
+            }
+        }
+
+        /**
+         * Selects the top playable search result node on a media app's search screen so
+         * Nova can complete hands-free playback if the app stops on search results.
+         */
+        fun selectTopPlayableMediaNode(
+            nodes: List<UiNodeSummary>,
+            query: String,
+            packageName: String,
+            screenHeightPx: Int = 0
+        ): UiNodeSummary? {
+            if (nodes.isEmpty()) return null
+            val queryTokens = query.lowercase(Locale.ROOT)
+                .split(Regex("""[^a-z0-9\u0900-\u097F]+"""))
+                .filter { it.length >= 3 && it !in MEDIA_STOP_WORDS }
+                .distinct()
+
+            val minTop = if (screenHeightPx > 0) (screenHeightPx * 0.12f).toInt() else 0
+            val maxTop = if (screenHeightPx > 0) (screenHeightPx * 0.85f).toInt() else Int.MAX_VALUE
+
+            data class ScoredNode(val node: UiNodeSummary, val score: Int)
+
+            val candidates = nodes.mapNotNull { node ->
+                if (node.editable) return@mapNotNull null
+                if (screenHeightPx > 0 && (node.top < minTop || node.top > maxTop)) return@mapNotNull null
+
+                val label = node.label.trim()
+                val low = label.lowercase(Locale.ROOT)
+                val viewLow = node.viewId.lowercase(Locale.ROOT)
+
+                if (label.length < 4) return@mapNotNull null
+                if (TIMESTAMP_ONLY_REGEX.matches(low)) return@mapNotNull null
+                if (low in MEDIA_CHROME_LABELS) return@mapNotNull null
+                if (low.startsWith("sponsored") || low.startsWith("ad ·") || low.startsWith("ad:") || low.startsWith("ad ")) {
+                    return@mapNotNull null
+                }
+                if (MEDIA_CHROME_VIEW_IDS.any { viewLow.contains(it) }) return@mapNotNull null
+                if (MultiStepAgentDetector.isRiskyLabel(label)) return@mapNotNull null
+
+                val matchedTokens = queryTokens.count { token -> low.contains(token) }
+                val startsWithPlay = low.startsWith("play ") && !low.startsWith("play store")
+                val hasPlayableCue = MEDIA_PLAYABLE_VIEW_ID_CUES.any { viewLow.contains(it) }
+
+                // Require strong signal: query token match, explicit "Play ..." button, or playable result card
+                val qualified = matchedTokens > 0 ||
+                    (node.clickable && startsWithPlay) ||
+                    (node.clickable && hasPlayableCue && label.length >= 8)
+                if (!qualified) return@mapNotNull null
+
+                var score = 0
+                score += matchedTokens * 10
+                if (startsWithPlay) score += 6
+                if (hasPlayableCue) score += 4
+                if (node.clickable) score += 3
+                if (label.length >= 12) score += 2
+                // Slight preference for YouTube/Spotify explicit media cards
+                if (packageName in KNOWN_MEDIA_PACKAGES && hasPlayableCue) score += 1
+
+                ScoredNode(node, score)
+            }
+
+            return candidates
+                .sortedWith(compareByDescending<ScoredNode> { it.score }.thenBy { it.node.top })
+                .firstOrNull()
+                ?.node
+        }
     }
 
     @Volatile private var lastScreenNodes: List<UiNodeSummary> = emptyList()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile private var pendingAutoPlayJob: Job? = null
     private var accessibilityBtnCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
 
     override fun onServiceConnected() {
@@ -117,6 +256,9 @@ class NovaAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        pendingAutoPlayJob?.cancel()
+        pendingAutoPlayJob = null
+        serviceScope.cancel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 accessibilityBtnCallback?.let { accessibilityButtonController.unregisterAccessibilityButtonCallback(it) }
@@ -125,6 +267,41 @@ class NovaAccessibilityService : AccessibilityService() {
         lastScreenNodes = emptyList()
         instance = null
         super.onDestroy()
+    }
+
+    /**
+     * Optional hands-free follow-through after launching a media search intent:
+     * if the target media app stops on a search results page instead of auto-playing,
+     * detect and tap the top playable result once within a short bounded TTL.
+     */
+    fun armPendingMediaAutoPlay(query: String, preferredPackages: Set<String>) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank()) return
+        val allowedPackages = if (preferredPackages.isNotEmpty()) preferredPackages else KNOWN_MEDIA_PACKAGES
+        pendingAutoPlayJob?.cancel()
+        pendingAutoPlayJob = serviceScope.launch {
+            val deadlineMs = System.currentTimeMillis() + 12_000L
+            delay(2200L)
+            repeat(6) {
+                if (System.currentTimeMillis() > deadlineMs) return@launch
+                val currentPkg = getCurrentPackageName()
+                if (currentPkg.isBlank() || currentPkg !in allowedPackages) {
+                    delay(1200L)
+                    return@repeat
+                }
+                val nodes = dumpInteractiveNodes(maxNodes = 40, maxDepth = 14)
+                val heightPx = resources.displayMetrics.heightPixels
+                if (isMediaPlaybackAlreadyActive(nodes, currentPkg, heightPx)) {
+                    return@launch
+                }
+                val target = selectTopPlayableMediaNode(nodes, cleanQuery, currentPkg, heightPx)
+                if (target != null) {
+                    val clicked = tryClickMatchingNode(target) || tapAt(target.centerX(), target.centerY())
+                    if (clicked) return@launch
+                }
+                delay(1300L)
+            }
+        }
     }
 
     fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)

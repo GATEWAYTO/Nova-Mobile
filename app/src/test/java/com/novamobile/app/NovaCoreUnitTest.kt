@@ -289,4 +289,162 @@ class NovaCoreUnitTest {
         assertEquals("explain quantum tunneling", MultiStepAgentDetector.extractGeminiNotebookPrompt("ask gemini explain quantum tunneling"))
         assertTrue(MultiStepAgentDetector.isOpenDownloadedPdfCommand("open latest downloaded pdf"))
     }
+
+    @Test
+    fun v25MediaPlayCommandAndAutoPlay_workAccurately() {
+        val rosemary = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "play me something about Rosemary in structures"
+        )
+        assertEquals("Rosemary in structures", rosemary?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.YOUTUBE, rosemary?.target)
+        assertEquals(
+            com.novamobile.app.automation.PhoneAutomationEngine.MEDIA_FOCUS_ANY,
+            rosemary?.mediaFocus
+        )
+
+        val videoReq = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "play a video about Arduino PID"
+        )
+        assertEquals("Arduino PID", videoReq?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.YOUTUBE, videoReq?.target)
+
+        val podcastReq = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "play a podcast about artificial intelligence"
+        )
+        assertEquals("podcast about artificial intelligence", podcastReq?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.AUDIO, podcastReq?.target)
+        assertEquals(
+            com.novamobile.app.automation.PhoneAutomationEngine.MEDIA_FOCUS_AUDIO,
+            podcastReq?.mediaFocus
+        )
+
+        val songReq = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "play music for studying"
+        )
+        assertEquals("music for studying", songReq?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.AUDIO, songReq?.target)
+
+        val chalaoLead = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "chalao Arijit Singh ka gaana"
+        )
+        assertEquals("Arijit Singh ka gaana", chalaoLead?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.AUDIO, chalaoLead?.target)
+
+        val chalaoSplit = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "gaana chalao Tum Hi Ho"
+        )
+        assertEquals("Tum Hi Ho", chalaoSplit?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.AUDIO, chalaoSplit?.target)
+
+        val chalaoTrail = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "black hole documentary chalao"
+        )
+        assertEquals("black hole documentary", chalaoTrail?.query)
+        assertEquals(com.novamobile.app.automation.MediaTarget.YOUTUBE, chalaoTrail?.target)
+
+        // Title containing "and" should still be allowed when not chaining another action
+        val tomJerry = com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+            "play Tom and Jerry"
+        )
+        assertEquals("Tom and Jerry", tomJerry?.query)
+
+        // Exclusions: multi-step chained commands, named apps, games, device toggles, non-media idioms
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+                "open YouTube, search for latest song, and play that"
+            )
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+                "play music and turn volume up"
+            )
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand(
+                "play Kesariya on Spotify"
+            )
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play chess")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play a game of ludo")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play bgmi")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("torch chalao")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play store")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play with me")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play")
+        )
+        assertEquals(
+            null,
+            com.novamobile.app.automation.PhoneAutomationEngine.parseMediaPlayCommand("play me")
+        )
+
+        // Accessibility auto-play target selection & active-playback detection
+        val screenH = 2400
+        val searchNodes = listOf(
+            com.novamobile.app.automation.UiNodeSummary(1, "Search YouTube", "EditText", "search_edit_text", true, true, false, 40, 80, 900, 180),
+            com.novamobile.app.automation.UiNodeSummary(2, "Filters", "Button", "filter_chip", true, false, false, 40, 220, 220, 300),
+            com.novamobile.app.automation.UiNodeSummary(3, "Sponsored Buy Now", "ViewGroup", "ad_container", true, false, false, 0, 350, 1080, 620),
+            com.novamobile.app.automation.UiNodeSummary(4, "Rosemary in Structures Explained - Engineering Talk", "ViewGroup", "video_result_card", true, false, false, 0, 650, 1080, 1180),
+            com.novamobile.app.automation.UiNodeSummary(5, "Home", "Button", "pivot_bar", true, false, false, 0, 2220, 220, 2380)
+        )
+        assertFalse(
+            com.novamobile.app.automation.NovaAccessibilityService.isMediaPlaybackAlreadyActive(
+                searchNodes,
+                com.novamobile.app.automation.PhoneAutomationEngine.PKG_YOUTUBE,
+                screenH
+            )
+        )
+        val picked = com.novamobile.app.automation.NovaAccessibilityService.selectTopPlayableMediaNode(
+            searchNodes,
+            "Rosemary in structures",
+            com.novamobile.app.automation.PhoneAutomationEngine.PKG_YOUTUBE,
+            screenH
+        )
+        assertEquals(4, picked?.id)
+
+        val playingNodes = listOf(
+            com.novamobile.app.automation.UiNodeSummary(1, "Pause video", "ImageView", "player_control_play_pause", true, false, false, 450, 320, 630, 500)
+        )
+        assertTrue(
+            com.novamobile.app.automation.NovaAccessibilityService.isMediaPlaybackAlreadyActive(
+                playingNodes,
+                com.novamobile.app.automation.PhoneAutomationEngine.PKG_YOUTUBE,
+                screenH
+            )
+        )
+
+        // Bottom mini-player Pause should NOT block tapping a fresh search result
+        val miniPlayerNodes = listOf(
+            com.novamobile.app.automation.UiNodeSummary(1, "Pause", "ImageView", "miniplayer_pause", true, false, false, 900, 2050, 1020, 2170)
+        )
+        assertFalse(
+            com.novamobile.app.automation.NovaAccessibilityService.isMediaPlaybackAlreadyActive(
+                miniPlayerNodes,
+                com.novamobile.app.automation.PhoneAutomationEngine.PKG_SPOTIFY,
+                screenH
+            )
+        )
+    }
 }

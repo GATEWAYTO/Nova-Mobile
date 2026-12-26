@@ -1,6 +1,7 @@
 package com.novamobile.app.automation
 
 import android.Manifest
+import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,13 +17,125 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.novamobile.app.data.NovaDatabaseHelper
 import java.net.URLEncoder
 import java.util.Locale
 
+enum class MediaTarget {
+    AUDIO,
+    YOUTUBE
+}
+
+data class MediaPlayRequest(
+    val query: String,
+    val target: MediaTarget,
+    val mediaFocus: String
+)
+
 class PhoneAutomationEngine(private val context: Context, private val db: NovaDatabaseHelper) {
+
+    companion object {
+        const val PKG_SPOTIFY = "com.spotify.music"
+        const val PKG_YT_MUSIC = "com.google.android.apps.youtube.music"
+        const val PKG_YOUTUBE = "com.google.android.youtube"
+
+        const val MEDIA_FOCUS_AUDIO = "vnd.android.cursor.item/audio"
+        const val MEDIA_FOCUS_ANY = "vnd.android.cursor.item/*"
+
+        private val AUDIO_KEYWORDS = Regex(
+            """\b(song|songs|music|gaana|gane|gana|audio|podcast|podcasts|track|tracks|album|albums|playlist|radio|fm|bhajan|ghazal|qawwali|beats|lofi|lo-fi|audiobook|mp3)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val GAME_EXCLUSION = Regex(
+            """\b(game|games|chess|ludo|pubg|bgmi|free\s*fire|minecraft|sudoku|roblox|candy\s*crush|subway\s*surfers|tic\s*tac\s*toe|fortnite|gta|valorant|call\s+of\s+duty|cod|carrom|snake|puzzle|quiz)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val NON_MEDIA_PLAY_PREFIX = Regex(
+            """^(?:store|pause|/pause|with|a\s+role|the\s+role|role|along|fair|pretend|dead|safe|dumb|hard\s+to\s+get|devil'?s\s+advocate|around|back\s+speed)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val NON_MEDIA_DEVICE_WORDS = Regex(
+            """\b(flashlight|torch|wifi|wi-fi|bluetooth|hotspot|alarm|timer|camera|fan|light|lights|ac|tv|geyser|motor|pump|location|gps|data|internet|aeroplane|airplane|mode|dnd)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val CHAINED_ACTION_REGEX = Regex(
+            """\b(?:and|then|aur|phir)\s+(?:open|send|message|dm|search|play|tap|click|type|write|scroll|swipe|call|pay|transfer|pause|stop|close|go|turn|set|raise|lower|mute|increase|decrease|bhejo|kholo|likho|band|karo)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val LEADING_PLAY_REGEX = Regex("""^(?:please\s+)?(?:play|chalao|chala\s+do)\s+(.+)$""", RegexOption.IGNORE_CASE)
+        private val TRAILING_CHALAO_REGEX = Regex("""^(?:please\s+)?(.+?)\s+(?:chalao|chala\s+do)$""", RegexOption.IGNORE_CASE)
+        private val SPLIT_CHALAO_REGEX = Regex("""^(?:please\s+)?(?:koi\s+)?(gaana|gane|gana|song|songs|music|audio|podcast|video|videos)\s+(?:chalao|chala\s+do)\s+(.+)$""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Pure-Kotlin parser for generic single-step "play ..." and "chalao ..." media commands
+         * without a named app. Excludes multi-step chained commands, game requests, and device toggles.
+         */
+        fun parseMediaPlayCommand(rawQuery: String): MediaPlayRequest? {
+            val cleaned = rawQuery.trim().trimEnd('.', '!', '?').trim()
+            if (cleaned.length < 5) return null
+            if (MultiStepAgentDetector.isMultiStepPhoneTask(cleaned)) return null
+            if (CHAINED_ACTION_REGEX.containsMatchIn(cleaned)) return null
+
+            var isAudioHintFromSplit = false
+            val extractedRaw: String = run {
+                val split = SPLIT_CHALAO_REGEX.find(cleaned)
+                if (split != null) {
+                    val mediaWord = split.groupValues[1].lowercase(Locale.ROOT)
+                    isAudioHintFromSplit = AUDIO_KEYWORDS.containsMatchIn(mediaWord)
+                    split.groupValues[2].trim()
+                } else {
+                    val lead = LEADING_PLAY_REGEX.find(cleaned)
+                    if (lead != null) {
+                        lead.groupValues[1].trim()
+                    } else {
+                        val trail = TRAILING_CHALAO_REGEX.find(cleaned) ?: return null
+                        trail.groupValues[1].trim()
+                    }
+                }
+            }
+
+            if (extractedRaw.isBlank()) return null
+            if (NON_MEDIA_PLAY_PREFIX.containsMatchIn(extractedRaw)) return null
+            if (GAME_EXCLUSION.containsMatchIn(extractedRaw)) return null
+            if (NON_MEDIA_DEVICE_WORDS.containsMatchIn(extractedRaw) && cleaned.contains("chalao", ignoreCase = true)) {
+                return null
+            }
+
+            val isAudio = isAudioHintFromSplit || AUDIO_KEYWORDS.containsMatchIn(extractedRaw)
+
+            // Strip conversational filler like "me something about ..." while keeping real subject/keywords
+            val strippedQuery = extractedRaw
+                .replaceFirst(Regex("""^(?:for\s+me|me|us|mera|mere|meri|koi)\s+""", RegexOption.IGNORE_CASE), "")
+                .replaceFirst(Regex("""^(?:please|zara|ek|accha|achha|badhiya)\s+""", RegexOption.IGNORE_CASE), "")
+                .replaceFirst(Regex("""^(?:something|anything)\s+(?:about|on|regarding|from|of)\s+""", RegexOption.IGNORE_CASE), "")
+                .replaceFirst(Regex("""^(?:(?:a|an|the|some)\s+)?(?:video|videos|clip)\s+(?:about|on|of|for)\s+""", RegexOption.IGNORE_CASE), "")
+                .replaceFirst(Regex("""^(?:some|a|an)\s+""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s+please$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+
+            if (strippedQuery.length < 2) return null
+            if (strippedQuery.lowercase(Locale.ROOT) in setOf("me", "us", "it", "this", "that", "something", "anything", "some", "the")) {
+                return null
+            }
+            if (NON_MEDIA_PLAY_PREFIX.containsMatchIn(strippedQuery)) return null
+            if (GAME_EXCLUSION.containsMatchIn(strippedQuery)) return null
+
+            return MediaPlayRequest(
+                query = strippedQuery,
+                target = if (isAudio) MediaTarget.AUDIO else MediaTarget.YOUTUBE,
+                mediaFocus = if (isAudio) MEDIA_FOCUS_AUDIO else MEDIA_FOCUS_ANY
+            )
+        }
+    }
 
     fun tryHandleCommand(rawQuery: String): String? {
         val q = rawQuery.trim()
@@ -99,7 +212,97 @@ class PhoneAutomationEngine(private val context: Context, private val db: NovaDa
                 launchAppByName(targetName)?.let { return it }
             }
         }
+
+        // Generic single-step "play ..." / "chalao ..." commands without a named app
+        parseMediaPlayCommand(q)?.let { request ->
+            return playMediaFromSearch(request)
+        }
         return null
+    }
+
+    private fun playMediaFromSearch(request: MediaPlayRequest): String {
+        val pm = context.packageManager
+        val preferredPackages = if (request.target == MediaTarget.AUDIO) {
+            listOf(PKG_SPOTIFY, PKG_YT_MUSIC, PKG_YOUTUBE)
+        } else {
+            listOf(PKG_YOUTUBE)
+        }
+
+        fun friendlyName(pkg: String): String = when (pkg) {
+            PKG_SPOTIFY -> "Spotify"
+            PKG_YT_MUSIC -> "YouTube Music"
+            PKG_YOUTUBE -> "YouTube"
+            else -> "media player"
+        }
+
+        for (pkg in preferredPackages) {
+            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, request.mediaFocus)
+                putExtra(SearchManager.QUERY, request.query)
+                setPackage(pkg)
+            }
+            if (searchIntent.resolveActivity(pm) != null) {
+                try {
+                    context.startActivity(searchIntent)
+                    NovaAccessibilityService.instance?.armPendingMediaAutoPlay(
+                        query = request.query,
+                        preferredPackages = setOf(pkg)
+                    )
+                    return "Searching \"${request.query}\" on ${friendlyName(pkg)} to play."
+                } catch (_: Exception) {
+                    // Try next media app or fallback URI
+                }
+            }
+        }
+
+        if (request.target == MediaTarget.AUDIO) {
+            val genericIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, request.mediaFocus)
+                putExtra(SearchManager.QUERY, request.query)
+            }
+            val resolved = genericIntent.resolveActivity(pm)
+            if (resolved != null) {
+                try {
+                    context.startActivity(genericIntent)
+                    NovaAccessibilityService.instance?.armPendingMediaAutoPlay(
+                        query = request.query,
+                        preferredPackages = setOf(resolved.packageName)
+                    )
+                    return "Searching \"${request.query}\" in your media player to play."
+                } catch (_: Exception) {
+                    // Fall through to YouTube search URI
+                }
+            }
+        }
+
+        // Direct YouTube search URI fallback (app first, then browser)
+        val encoded = URLEncoder.encode(request.query, "UTF-8")
+        val ytUri = Uri.parse("https://www.youtube.com/results?search_query=$encoded")
+        val ytAppIntent = Intent(Intent.ACTION_VIEW, ytUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            setPackage(PKG_YOUTUBE)
+        }
+        if (ytAppIntent.resolveActivity(pm) != null) {
+            try {
+                context.startActivity(ytAppIntent)
+                NovaAccessibilityService.instance?.armPendingMediaAutoPlay(
+                    query = request.query,
+                    preferredPackages = setOf(PKG_YOUTUBE)
+                )
+                return "Opened YouTube search for \"${request.query}\"."
+            } catch (_: Exception) {
+                // Fall through to browser
+            }
+        }
+
+        return try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, ytUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "Opened YouTube search for \"${request.query}\" in your browser."
+        } catch (e: Exception) {
+            "Could not open a media app to play \"${request.query}\": ${e.message}"
+        }
     }
 
     fun launchAppByPackageOrName(nameOrPkg: String): String? {

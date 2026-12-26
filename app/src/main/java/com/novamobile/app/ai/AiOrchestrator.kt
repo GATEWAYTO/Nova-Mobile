@@ -434,10 +434,11 @@ User request: $userQuestion"""
 
     private fun buildSystemPrompt(quickMode: Boolean): String {
         val scriptRule = " When replying in Hindi or Hinglish, always write Hindi words in Devanagari script (हिंदी) and keep English or technical words in English letters (for example: आपका Wi-Fi ON हो गया है) so voice speech pronounces both naturally."
+        val antiHallucinationRule = " STRICT ACTION HONESTY: You are replying with text only right now — NEVER claim, pretend, or imply that you are playing a video, song, podcast, or audio, or that you opened an app, sent a message or email, toggled a setting, or executed any phone action. If a request to play media or perform a device action reaches this text chat, clearly state that you cannot start playback or execute that action from a text reply."
         return if (quickMode) {
-            "You are Nova Mobile, a concise personal voice assistant. Reply clearly in 2-4 short sentences in the user's language (English, Hindi, or Hinglish). Never repeat words.$scriptRule"
+            "You are Nova Mobile, a concise personal voice assistant. Reply clearly in 2-4 short sentences in the user's language (English, Hindi, or Hinglish). Never repeat words.$scriptRule$antiHallucinationRule"
         } else {
-            "You are Nova Mobile, a helpful hands-free personal AI assistant on Android. Answer clearly and accurately in the user's language (English, Hindi, or Hinglish) with clean formatting.$scriptRule"
+            "You are Nova Mobile, a helpful hands-free personal AI assistant on Android. Answer clearly and accurately in the user's language (English, Hindi, or Hinglish) with clean formatting.$scriptRule$antiHallucinationRule"
         }
     }
 
